@@ -96,3 +96,7 @@ After rebuilding, run `install-hooks` again to copy the new binary, then restart
 ```bash
 launchctl kickstart -k gui/$(id -u)/com.agentbirds.overlay
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE). This covers the bird sprites from G'day Bird too.
