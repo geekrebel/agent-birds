@@ -42,7 +42,7 @@ Calls are deliberately soft: high notes are pulled down, harsh overtones are fil
 
 A bubble shows the session's title and the agent's latest reply or question. **Hover** a pet to read the first paragraphs, with buttons: Open, Seen, snooze 15m or 1h (Wake when snoozed). The ✕ at the pet's top right sends it away until something new happens.
 
-**Click** a pet to bring its app to the front and mark it seen. **Right-click** for: rename, mark seen, snooze, dismiss. **Drag** a pet to move them all (🐦 › Move pets back to the corner undoes it). **Swipe right** with two fingers to tuck them into a tab at the screen edge; click the tab or swipe left to bring them back. The tab is green when something finished and orange when something needs you. The 🐦 menu-bar icon shows how many need you, and has Hide and Quit.
+**Click** a pet to bring its app to the front and mark it seen. **Right-click** for: rename, mark seen, snooze, dismiss. **Drag** a pet to move them all (🐦 › Move pets back to the corner undoes it). Drag the handle at the top left of a hovered pet to resize them, from half size to 1.4×; bubbles keep their size. **Swipe right** with two fingers to tuck them into a tab at the screen edge; click the tab or swipe left to bring them back. The tab is green when something finished and orange when something needs you. The 🐦 menu-bar icon shows how many need you, and has Hide and Quit.
 
 ## Commands
 

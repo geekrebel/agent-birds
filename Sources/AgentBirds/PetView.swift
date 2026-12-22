@@ -11,6 +11,7 @@ let bubbleGap: CGFloat = 2
 let bubbleMargin: CGFloat = 14        // room left of the bubble for its shadow
 let bubbleTail: CGFloat = 7
 let bubbleOverhang: CGFloat = 190     // a tall bubble grows upward over the pets above
+let handleSize: CGFloat = 24          // corner of a pet that resizes them all
 let tabSize = CGSize(width: 26, height: 64)   // what stays when the pets are swiped away
 let panelWidth: CGFloat = bubbleMargin + bubbleWidth + bubbleTail + bubbleGap + petColumnWidth
 
@@ -30,8 +31,8 @@ struct PetsView: View {
             ForEach(shown) { r in
                 let above = CGFloat(shown.firstIndex { $0.id == r.id } ?? 0)
                 PetView(record: r, attention: store.needsAttention(r), store: store,
-                        bubbleRoom: store.headroom + (above + 1) * petRowHeight)
-                    .frame(width: panelWidth, height: petRowHeight, alignment: .trailing)
+                        bubbleRoom: store.headroom + (above + 1) * store.rowHeight)
+                    .frame(width: store.fullWidth, height: store.rowHeight, alignment: .trailing)
                     .zIndex(store.hoveredId == r.id ? 2 : (store.needsAttention(r) ? 1 : 0))
             }
         }
@@ -105,7 +106,7 @@ struct PetView: View {
                     }
                 }
                 // Bottom-aligned with its pet; a long message grows upward past the row.
-                .frame(width: bubbleWidth + bubbleTail, height: petRowHeight, alignment: .bottomTrailing)
+                .frame(width: bubbleWidth + bubbleTail, height: store.rowHeight, alignment: .bottomTrailing)
                 VStack(spacing: 2) {
                     ZStack {
                         if linked { LinkHalo(t: t) }
@@ -126,11 +127,14 @@ struct PetView: View {
                 }
                 .frame(width: petColumnWidth)
                 .opacity(mood == .sleepy && !linked && !hovered ? 0.75 : 1)
+                .scaleEffect(store.scale, anchor: .bottomTrailing)
+                .frame(width: store.columnWidth, height: store.rowHeight, alignment: .bottomTrailing)
                 .contentShape(Rectangle())
                 .onTapGesture { store.focus(record) }
                 .overlay(alignment: .topTrailing) {
                     if hovered { CloseButton { store.dismiss(record) } }
                 }
+                .overlay(alignment: .topLeading) { if hovered { ResizeHandle() } }
                 .contextMenu {
                     Button("Go to agent") { store.focus(record) }
                     // After the menu has closed, or the window would open behind it.
@@ -404,6 +408,19 @@ struct CloseButton: View {
         }
         .buttonStyle(.plain)
         .help("Send this pet away")
+    }
+}
+
+/// Drag it to resize every pet. PetPanel does the dragging; this only shows where.
+struct ResizeHandle: View {
+    var body: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white)
+            .frame(width: 18, height: 18)
+            .background(Circle().fill(.black.opacity(0.7)))
+            .overlay(Circle().stroke(.white, lineWidth: 1.2))
+            .frame(width: handleSize, height: handleSize)
+            .contentShape(Rectangle())
+            .help("Drag to resize the pets")
     }
 }
 

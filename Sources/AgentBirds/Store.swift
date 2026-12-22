@@ -19,6 +19,18 @@ final class Store: ObservableObject {
     /// Nags (one combined reminder for every waiting pet) start after 10 minutes,
     /// repeat every 3, and stop once a pet has waited 30.
     let nagStart: Double = 600, nagEvery: Double = 180, nagStop: Double = 1800
+    /// Pet size, 1 = normal. Bubbles keep their size so they stay readable.
+    static let sizes: ClosedRange<CGFloat> = 0.5...1.4
+    @Published var scale: CGFloat = {
+        let s = UserDefaults.standard.double(forKey: "petScale")
+        return s == 0 ? 1 : min(max(s, sizes.lowerBound), sizes.upperBound)
+    }()
+    var rowHeight: CGFloat { petRowHeight * scale }
+    var columnWidth: CGFloat { petColumnWidth * scale }
+    /// Small pets leave less room for a bubble beside them, so it gets more above.
+    var overhang: CGFloat { max(bubbleOverhang, bubbleOverhang + petRowHeight - rowHeight) }
+    var fullWidth: CGFloat { panelWidth - petColumnWidth + columnWidth }
+
     /// Free space above the top pet, for its bubble.
     @Published var headroom: CGFloat = bubbleOverhang
     /// Swiped away to the screen edge: only a small tab shows.

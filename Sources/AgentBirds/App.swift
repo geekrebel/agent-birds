@@ -27,7 +27,8 @@ final class PetPanel: NSPanel {
             if !dragging {
                 if hypot(moved.width, moved.height) < 5 { return }   // a slightly shaky click
                 dragging = true
-                onDragStart?()
+                resizing = onHandle?(from) ?? false
+                if resizing { onResizeStart?() } else { onDragStart?() }
                 // Let go outside the window, so the press doesn't count as a click on a pet.
                 for type in [NSEvent.EventType.leftMouseDragged, .leftMouseUp] {
                     if let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: -9999, y: -9999), modifierFlags: [],
@@ -35,7 +36,7 @@ final class PetPanel: NSPanel {
                                                   eventNumber: event.eventNumber, clickCount: 1, pressure: 0) { super.sendEvent(e) }
                 }
             }
-            onDrag?(moved)
+            if resizing { onResize?(moved) } else { onDrag?(moved) }
             return
         case .leftMouseUp:
             pressedAt = nil
@@ -49,6 +50,11 @@ final class PetPanel: NSPanel {
     var onDragStart: (() -> Void)?
     var onDrag: ((CGSize) -> Void)?
     var onDragEnd: (() -> Void)?
+    /// A drag that starts on the resize handle changes the size instead.
+    var onHandle: ((NSPoint) -> Bool)?
+    var onResizeStart: (() -> Void)?
+    var onResize: ((CGSize) -> Void)?
+    private var resizing = false
     var pointer: () -> NSPoint = { NSEvent.mouseLocation }
     private var pressedAt: NSPoint?
     private(set) var dragging = false
@@ -77,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// How far you dragged the pets from their usual place; kept over restarts.
     var moved = CGSize(width: UserDefaults.standard.double(forKey: "movedX"), height: UserDefaults.standard.double(forKey: "movedY"))
     var movedBefore = CGSize.zero
+    var scaleBefore: CGFloat = 1
     var hidden = false
     var permitted: Bool?
     var videoTimer: Timer?
@@ -115,6 +122,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.moved = CGSize(width: self.movedBefore.width + d.width, height: self.movedBefore.height + d.height)
             self.panel.setFrameOrigin(self.place(self.panel.frame.height, screen))
         }
+        panel.onHandle = { [weak self] in self?.isOnHandle($0) ?? false }
+        panel.onResizeStart = { [weak self] in self.map { $0.scaleBefore = $0.store.scale } }
+        panel.onResize = { [weak self] in self?.resize($0) }
         panel.onDragEnd = { [weak self] in self?.saveMoved() }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -168,17 +178,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func layout() {
+    func layout(menu: Bool = true) {
         // Column on the right edge; the lowest pet sits 25% of the screen up from the bottom.
         if let screen = NSScreen.main {
             let vf = screen.visibleFrame
-            let fit = max(1, Int((vf.maxY - bottomY(screen) - 68) / petRowHeight))
+            let fit = max(1, Int((vf.maxY - bottomY(screen) - 68) / store.rowHeight))
             if store.maxVisible != fit { store.maxVisible = fit }
         }
         let n = min(store.visible.count, store.maxVisible)
         let count = store.attentionCount
         statusItem.button?.title = count > 0 ? "🐦 \(count)" : "🐦"
-        rebuildMenu()
+        if menu { rebuildMenu() }
         guard n > 0, !hidden, !store.muted, let screen = NSScreen.main else { panel.orderOut(nil); return }
         let vf = screen.visibleFrame
         if store.tucked {
@@ -188,23 +198,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.orderFrontRegardless()
             return
         }
-        let height = CGFloat(n) * petRowHeight + bubbleOverhang
-        panel.setFrame(NSRect(origin: place(height, screen), size: CGSize(width: panelWidth, height: height)), display: true)
+        let height = CGFloat(n) * store.rowHeight + store.overhang
+        panel.setFrame(NSRect(origin: place(height, screen), size: CGSize(width: store.fullWidth, height: height)), display: true)
         panel.orderFrontRegardless()
     }
 
     /// Where the pets stand until you drag them.
     func home(_ screen: NSScreen) -> NSPoint {
-        NSPoint(x: screen.visibleFrame.maxX - panelWidth - 2, y: bottomY(screen))
+        NSPoint(x: screen.visibleFrame.maxX - store.fullWidth - 2, y: bottomY(screen))
     }
 
     /// Where they stand now: always whole on the screen, with room for a bubble on the left.
     func place(_ height: CGFloat, _ screen: NSScreen) -> NSPoint {
         let vf = screen.visibleFrame, home = home(screen)
-        let x = min(max(home.x + moved.width, vf.minX), vf.maxX - panelWidth)
-        let y = max(min(home.y + moved.height, vf.maxY - (height - bubbleOverhang) - 4), vf.minY + 4)
+        let x = min(max(home.x + moved.width, vf.minX), vf.maxX - store.fullWidth)
+        let y = max(min(home.y + moved.height, vf.maxY - (height - store.overhang) - 4), vf.minY + 4)
         // Room for the top pet's bubble; near the top of the screen its text gets shorter.
-        let room = min(bubbleOverhang, vf.maxY - (y + height - bubbleOverhang))
+        let room = min(store.overhang, vf.maxY - (y + height - store.overhang))
         if store.headroom != room { store.headroom = room }
         return NSPoint(x: x, y: y)
     }
@@ -212,8 +222,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func saveMoved() {
         UserDefaults.standard.set(moved.width, forKey: "movedX")
         UserDefaults.standard.set(moved.height, forKey: "movedY")
+        UserDefaults.standard.set(Double(store.scale), forKey: "petScale")
         layout()
     }
+
+    /// The top left corner of any pet's spot.
+    func isOnHandle(_ p: NSPoint) -> Bool {
+        let f = panel.frame, row = store.rowHeight
+        guard !store.tucked, row > 0, f.contains(p) else { return false }
+        let fromBottom = floor((p.y - f.minY) / row)
+        guard Int(fromBottom) < min(store.visible.count, store.maxVisible) else { return false }
+        let left = f.maxX - store.columnWidth, top = f.minY + (fromBottom + 1) * row
+        return p.x >= left && p.x <= left + handleSize && p.y >= top - handleSize
+    }
+
+    /// Away from the corner they stand in (up and left) is bigger, toward it is smaller.
+    func resize(_ d: CGSize) {
+        let s = scaleBefore + (d.height - d.width) / 2 / petColumnWidth
+        store.scale = min(max(s, Store.sizes.lowerBound), Store.sizes.upperBound)
+        layout(menu: false)
+    }
+
+    @objc func normalSize() { store.scale = 1; saveMoved() }
 
     @objc func moveHome() { moved = .zero; saveMoved() }
 
@@ -230,9 +260,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if panel.isVisible, !store.tucked, !panel.dragging, f.contains(m) {
             let shown = Array(store.visible.prefix(store.maxVisible))
             // Rows are laid out top-down from the first pet, bottom row on the panel's bottom edge.
-            let fromBottom = Int(floor((m.y - f.minY) / petRowHeight))
+            let fromBottom = Int(floor((m.y - f.minY) / store.rowHeight))
             let idx = shown.count - 1 - fromBottom
-            let onPet = m.x >= f.maxX - petColumnWidth
+            let onPet = m.x >= f.maxX - store.columnWidth
             if idx >= 0, idx < shown.count {
                 let candidate = shown[idx].id
                 if onPet || store.hoveredId == candidate { id = candidate }
@@ -256,6 +286,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let back = NSMenuItem(title: "Move pets back to the corner", action: #selector(moveHome), keyEquivalent: "")
             back.target = self
             menu.addItem(back)
+        }
+        if store.scale != 1 {
+            let normal = NSMenuItem(title: "Normal pet size", action: #selector(normalSize), keyEquivalent: "")
+            normal.target = self
+            menu.addItem(normal)
         }
         if let until = store.allSnoozedUntil {
             let f = DateFormatter(); f.timeStyle = .short; f.dateStyle = .none
