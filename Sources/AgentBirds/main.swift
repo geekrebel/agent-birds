@@ -32,6 +32,10 @@ case "calls":
             RunLoop.main.run(until: Date().addingTimeInterval(Double(samples.count) / 44_100 + 0.6))
         }
     }
+case "ask-accessibility":
+    // Puts agentbirds in the Accessibility list, switched off, and shows the macOS prompt.
+    FocusWatch.requestPermission()
+    Thread.sleep(forTimeInterval: 2)
 case "help", "-h", "--help":
     print("""
     agentbirds                 run the floating overlay
@@ -39,6 +43,7 @@ case "help", "-h", "--help":
     agentbirds uninstall-hooks remove the hooks again
     agentbirds demo            write fake sessions to preview the overlay
     agentbirds clear-demo      remove the fake sessions
+    agentbirds ask-accessibility  ask macOS for the Accessibility permission
     agentbirds calls [bird]    play each pet's bird call (or one: e.g. calls galah)
     """)
 default:

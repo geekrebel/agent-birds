@@ -36,12 +36,31 @@ enum Paths {
     static let order = root.appendingPathComponent("order.json")
     static let snooze = root.appendingPathComponent("snooze.json")
     static let birds = root.appendingPathComponent("birds.json")
+    static let names = root.appendingPathComponent("names.json")
+    static let access = root.appendingPathComponent("accessibility.txt")
+    static let dismissed = root.appendingPathComponent("dismissed.json")
     static let nag = root.appendingPathComponent("nag.json")
     static let claudeSettings = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".claude/settings.json")
 }
 
 enum TextUtil {
+    /// Like `clean`, but keeps paragraphs and list items on their own lines. Drops code and tables.
+    static func paragraphs(_ s: String, max: Int = 1200) -> String {
+        var out: [String] = []
+        var inCode = false
+        for line in s.components(separatedBy: .newlines) {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("```") { inCode.toggle(); continue }
+            if inCode || t.hasPrefix("|") || t.hasPrefix("---") { continue }
+            if t.isEmpty { if out.last?.isEmpty == false { out.append("") }; continue }
+            let item = t.replacingOccurrences(of: "^[-*•] +", with: "• ", options: .regularExpression)
+            out.append(clean(item, max: max))
+        }
+        let joined = out.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return joined.count <= max ? joined : String(joined.prefix(max - 1)) + "…"
+    }
+
     static func clean(_ s: String, max: Int = 500) -> String {
         let plain = s.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "")
             .replacingOccurrences(of: "`", with: "")

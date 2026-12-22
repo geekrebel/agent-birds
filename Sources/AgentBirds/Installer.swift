@@ -180,7 +180,13 @@ enum SignTool {
         let (_, ids) = run("/usr/bin/security", ["find-identity", "-v", "-p", "codesigning"])
         guard let line = ids.split(separator: "\n").first(where: { $0.contains("\"Apple Development:") }),
               let hash = line.split(separator: " ").first(where: { $0.count == 40 }) else {
-            print("No Apple Development certificate; keeping the ad-hoc signature.")
+            // Without a certificate, macOS ties the Accessibility permission to one exact build.
+            // This rule ties it to the app's identifier (and its path) instead, so updates keep
+            // it. The trade-off: whatever replaces this file under that identifier keeps it too.
+            let id = "com.agentbirds.overlay"
+            let (status, out) = run("/usr/bin/codesign", ["-f", "-s", "-", "--identifier", id,
+                                                          "-r=designated => identifier \"\(id)\"", url.path])
+            print(status == 0 ? "Signed so that updates keep the Accessibility permission." : "Signing failed: \(out)")
             return
         }
         let (status, out) = run("/usr/bin/codesign", ["-f", "-s", String(hash), "--identifier", "com.agentbirds.overlay", url.path])

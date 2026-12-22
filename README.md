@@ -1,6 +1,6 @@
 # Agent Birds
 
-Floating desktop pets, one per Claude Code or Gemini desktop app agent session, that bounce and pop a speech bubble when an agent needs you or has finished.
+Floating desktop pets, one per Claude Code or Gemini desktop app agent session, with a speech bubble and a green or orange marker when an agent needs you or has finished.
 
 ## How it works
 
@@ -9,16 +9,18 @@ Floating desktop pets, one per Claude Code or Gemini desktop app agent session, 
 - The same plugin also covers the Antigravity app, which reads the same `~/.gemini/config` folder.
 - Ordinary Gemini desktop app chats don't run hooks. The overlay reads the app's local chat cache read-only (`~/Library/Caches/com.google.GeminiMacOS/Gemini/user1/ChatInfo2.store`) and shows a ✦ "Done" pet when Gemini replies. If the Gemini app is already in front, the pet is marked seen automatically.
 - The hook writes one small JSON file per session to `~/.agent-birds/sessions/`.
-- The overlay app reads that folder every second and draws the pets in a column at the right edge of the screen that was active when it started, the lowest one 10% of the screen height up from the bottom (clear of chat boxes and text fields). Bubbles open to the left of their pet.
+- The overlay app reads that folder every second and draws the pets in a column at the right edge of the screen that was active when it started, the lowest one 25% of the screen height up from the bottom, until you drag them elsewhere. Bubbles open to the left of their pet.
 
 | Pet | Meaning |
 | --- | --- |
 | Thinking dots, pecking | working |
-| Orange `!`, flapping and bouncing, bubble (always shown) | needs you (question, plan approval, permission prompt) |
-| Green check, hopping | finished its turn; hover to see the summary bubble |
+| Orange `!`, flapping, bubble (always shown) | needs you (question, plan approval, permission prompt) |
+| Green check, green name tag, faint green glow | finished its turn; hover to see the summary bubble |
 | Still, faded, "z" | you've already looked |
 
-The longer something waits, the louder it gets: a bigger bounce after 2 minutes, then after 10 minutes a red ring and a shake.
+The birds stay in their spot: no hopping or shaking. After 10 minutes of waiting, a pet that needs you gets a faint red glow.
+
+The label is a short phrase taken from the session title (picked on your Mac, no network). Right-click › Rename… sets your own; names are saved in `~/.agent-birds/names.json`. Scheduled runs (Claude Code sessions started by a scheduled task, and scheduled Claude chats) get no pet.
 
 ## The birds
 
@@ -34,13 +36,13 @@ Calls are deliberately soft: high notes are pulled down, harsh overtones are fil
 
 - Always silent while any microphone is in use (a Zoom, Meet, Teams or FaceTime call, dictation, a recording). Checking this needs no permission and doesn't listen to anything.
 - A pet calls once when it starts needing you (quieter when it has only finished).
-- One reminder for all waiting pets: the call of the longest-waiting one, every 3 minutes, from 10 until 30 minutes of waiting. After that only the bubble and red ring remain.
+- One reminder for all waiting pets: the call of the longest-waiting one, every 3 minutes, from 10 until 30 minutes of waiting. After that only the bubble and red glow remain.
 - Also silent while the pets are hidden from the 🐦 menu, during full-screen video, and for snoozed pets. A call that came in while silent plays once sound is back.
 - The reminder clock is saved (`~/.agent-birds/nag.json`), so restarting Agent Birds doesn't set off a burst of calls.
 
-Each bubble shows the session's title and folder, your last message to the agent ("You: …"), and the agent's latest reply or question; long ones grow upward. **Hover** a pet to open its bubble with buttons: Open, Seen, snooze 15m or 1h (Wake when snoozed), and ✕ to dismiss.
+A bubble shows the session's title and the agent's latest reply or question. **Hover** a pet to read the first paragraphs, with buttons: Open, Seen, snooze 15m or 1h (Wake when snoozed). The ✕ at the pet's top right sends it away until something new happens.
 
-**Click** a pet to bring its app to the front and mark it seen. **Right-click** for: mark seen, show folder, dismiss. The 🐦 menu-bar icon shows how many need you, and has Hide and Quit.
+**Click** a pet to bring its app to the front and mark it seen. **Right-click** for: rename, mark seen, snooze, dismiss. **Drag** a pet to move them all (🐦 › Move pets back to the corner undoes it). **Swipe right** with two fingers to tuck them into a tab at the screen edge; click the tab or swipe left to bring them back. The tab is green when something finished and orange when something needs you. The 🐦 menu-bar icon shows how many need you, and has Hide and Quit.
 
 ## Commands
 
@@ -56,16 +58,16 @@ swift build -c release                      # build
 
 Each pet keeps the spot where it first appeared; new pets join at the top, so the others never move. The order is saved in `~/.agent-birds/order.json`. When pets disappear:
 
-- **Results you haven't seen stay.** A pet that needs you, or has finished and you haven't looked yet, stays for up to 24 hours, even if its session has ended (scheduled tasks end on their own). Once you've seen it, it follows the rules below.
+- **Results you haven't seen stay.** A pet that needs you, or has finished and you haven't looked yet, stays for up to 24 hours, even if its session has ended. Once you've seen it, it follows the rules below.
 - **Everything else goes after 8 hours with no agent activity** (a message, a reply, a tool run). Looking at a session doesn't count as activity.
 - **Ended sessions** lose their pet as soon as it has nothing unseen to show.
-- Right-click › Dismiss pet removes one any time. If more pets exist than fit on screen, the stalest ones that don't need you are left out.
+- The ✕ (or right-click › Dismiss pet) removes one any time. If more pets exist than fit on screen, the stalest ones that don't need you are left out.
 
 ## The session you're looking at
 
-When a Claude desktop app session is open on screen, its pet gets a soft blue halo and a blue label, so you can see which pet belongs to what you're reading. After about a second on screen the pet counts as seen: its bubble and calls stop. A quick click through to another session doesn't count. The halo stays for as long as that session is on screen (split view shows several). Two sessions with the same title can't be told apart this way: both get the halo, neither is marked seen automatically, and their labels add the folder name so you can tell them apart.
+When a Claude desktop app session is open on screen, its pet gets a soft blue halo and a blue label, so you can see which pet belongs to what you're reading. After about a second on screen the pet counts as seen: its bubble and calls stop. A quick click through to another session doesn't count. The halo stays for as long as that session is on screen (split view shows several). Two sessions with the same title can't be told apart this way: both get the halo, neither is marked seen automatically.
 
-This reads the open session's title through the macOS Accessibility API, so Agent Birds asks for Accessibility permission once (System Settings › Privacy & Security › Accessibility). The installer signs the binary with your Apple Development certificate when you have one, so the permission survives rebuilds. Gemini app chats are already marked seen while the Gemini app is in front; Antigravity and terminal sessions don't get the halo.
+This reads the open session's title through the macOS Accessibility API, so it needs the Accessibility permission. It never asks on its own: choose 🐦 › Allow Accessibility… (System Settings › Privacy & Security › Accessibility). The installer signs the binary with your Apple Development certificate when you have one, so the permission survives rebuilds. Without one it signs ad hoc with a rule that names only the identifier `com.agentbirds.overlay`, so the permission still survives rebuilds; the trade-off is that any program that replaces the binary under that identifier keeps the permission too. Gemini app chats are already marked seen while the Gemini app is in front; Antigravity and terminal sessions don't get the halo.
 
 ## Snooze
 

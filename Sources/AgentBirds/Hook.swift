@@ -38,7 +38,9 @@ enum Hook {
             state = existing?.state ?? .idle
         case "UserPromptSubmit":
             state = .working
-            message = TextUtil.clean(obj["prompt"] as? String ?? "")
+            // Background-task notices arrive as prompts too; keep your own last words.
+            let prompt = obj["prompt"] as? String ?? ""
+            message = prompt.hasPrefix("<") ? existing?.prompt ?? "" : TextUtil.clean(prompt)
         case "PreToolUse":
             // Only registered for tools that block on the user.
             let tool = obj["tool_name"] as? String ?? ""
@@ -61,6 +63,8 @@ enum Hook {
                 if t - e.updated > 60 { e.updated = t; save(e, to: file) }
                 return
             }
+            // No record: you clicked its pet away. It comes back when it finishes or needs you.
+            if existing == nil { return }
             state = .working
         case "Notification":
             // The idle "waiting for your input" ping after a finished turn
@@ -70,7 +74,7 @@ enum Hook {
             message = TextUtil.clean(obj["message"] as? String ?? "Needs your attention")
         case "Stop":
             state = .done
-            message = (obj["last_assistant_message"] as? String).map { TextUtil.clean($0) }
+            message = (obj["last_assistant_message"] as? String).map { TextUtil.paragraphs($0) }
                 ?? lastAssistantText(obj["transcript_path"] as? String)
                 ?? "Finished"
         default:
@@ -93,7 +97,7 @@ enum Hook {
             source: "claude",
             hostSessionId: env["CLAUDE_CODE_HOST_SESSION_ID"] ?? existing?.hostSessionId
         )
-        record.prompt = event == "UserPromptSubmit"
+        record.prompt = event == "UserPromptSubmit" && !(obj["prompt"] as? String ?? "").hasPrefix("<")
             ? TextUtil.clean(obj["prompt"] as? String ?? "", max: 200) : existing?.prompt
         save(record, to: file)
     }
@@ -121,7 +125,7 @@ enum Hook {
             let texts = content.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
             let joined = texts.joined(separator: " ")
             if !joined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return TextUtil.clean(joined)
+                return TextUtil.paragraphs(joined)
             }
         }
         return nil

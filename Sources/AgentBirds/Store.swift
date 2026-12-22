@@ -19,6 +19,10 @@ final class Store: ObservableObject {
     /// Nags (one combined reminder for every waiting pet) start after 10 minutes,
     /// repeat every 3, and stop once a pet has waited 30.
     let nagStart: Double = 600, nagEvery: Double = 180, nagStop: Double = 1800
+    /// Free space above the top pet, for its bubble.
+    @Published var headroom: CGFloat = bubbleOverhang
+    /// Swiped away to the screen edge: only a small tab shows.
+    @Published var tucked = false
     /// Pet under the mouse pointer (set by the window's hover poller).
     @Published var hoveredId: String?
     /// Pets whose session is open on screen right now (Claude desktop app).
@@ -90,14 +94,57 @@ final class Store: ObservableObject {
         return pick
     }
 
-    func name(for id: String) -> String { bird(for: id).name }
+    /// What a session is about, in full: its title, else your last message, else its folder.
+    func topic(for r: SessionRecord) -> String {
+        if let t = titles[r.id] ?? r.title { return t }
+        if let p = r.prompt, !p.hasPrefix("<") { return Words.short(p, max: 60) }
+        return r.project
+    }
 
-    /// The pet's label text: the session title, plus its folder when another
-    /// pet on screen has the same title.
+    /// session id -> the name you gave its pet. Kept when the pet goes, in case the session comes back.
+    @Published private(set) var names: [String: String] = (try? Data(contentsOf: Paths.names))
+        .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] {
+        didSet { if let d = try? JSONEncoder().encode(names) { try? d.write(to: Paths.names, options: .atomic) } }
+    }
+
+    /// Name a pet yourself; an empty name goes back to the automatic one.
+    func rename(_ r: SessionRecord, to name: String) {
+        let clean = TextUtil.clean(name, max: 40)
+        names[r.id] = clean.isEmpty ? nil : clean
+    }
+
+    /// Ask for a new name in a small window.
+    func askName(_ r: SessionRecord) {
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = label(for: r)
+        field.placeholderString = "Automatic name"
+        let alert = NSAlert()
+        alert.messageText = "Rename pet"
+        alert.informativeText = "\(topic(for: r))\n\nLeave it empty for the automatic name."
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.window.level = .modalPanel
+        NSApp.activate(ignoringOtherApps: true)
+        let before = field.stringValue
+        guard alert.runModal() == .alertFirstButtonReturn, field.stringValue != before else { return }
+        rename(r, to: field.stringValue)
+    }
+
+    /// The pet's name: a short phrase for what it's working on. Two pets never share one
+    /// while the later one has another to offer.
     func label(for r: SessionRecord) -> String {
-        let t = titles[r.id] ?? r.title ?? r.project
-        let twins = visible.filter { $0.id != r.id && (titles[$0.id] ?? $0.title ?? $0.project) == t }
-        return twins.isEmpty || t == r.project ? t : "\(r.project) · \(t)"
+        if let mine = names[r.id] { return mine }
+        if r.id.hasPrefix("gemchat-") { return "Gemini" }
+        var taken = Set(names.values)
+        for v in visible where names[v.id] == nil {
+            let options = Words.names(for: topic(for: v))
+            let word = options.first { !taken.contains($0) } ?? options.first ?? v.project
+            if v.id == r.id { return word }
+            taken.insert(word)
+        }
+        return Words.names(for: topic(for: r)).first ?? r.project
     }
 
     private func call(_ r: SessionRecord) {
@@ -105,7 +152,6 @@ final class Store: ObservableObject {
     }
 
     func start() {
-        if !FocusWatch.permitted { FocusWatch.requestPermission() }
         reload()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.reload() }
@@ -190,6 +236,7 @@ final class Store: ObservableObject {
             guard let d = try? Data(contentsOf: url),
                   let r = try? JSONDecoder().decode(SessionRecord.self, from: d) else { continue }
             if now - r.updated > unseenLimit { try? fm.removeItem(at: url); continue }
+            if r.source == "claude", let host = hostId(for: r), ClaudeDesktop.isScheduled(hostId: host) { continue }
             // An ended session's pet goes once you've seen it.
             if r.ended == true, !wantsYou(r) { try? fm.removeItem(at: url); continue }
             all.append(r)
@@ -335,6 +382,7 @@ final class Store: ObservableObject {
     }
 
     func dismiss(_ r: SessionRecord) {
+        if r.id.hasPrefix(ClaudeChats.prefix) { ClaudeChats.dismiss(r) }
         try? FileManager.default.removeItem(at: Paths.sessions.appendingPathComponent("\(r.id).json"))
         reload()
     }
