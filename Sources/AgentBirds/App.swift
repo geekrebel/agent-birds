@@ -310,6 +310,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             snooze.submenu = sub
             menu.addItem(snooze)
         }
+        let look = NSMenuItem(title: "Look", action: nil, keyEquivalent: "")
+        let lookMenu = NSMenu()
+        for l in Store.Look.allCases {
+            let item = NSMenuItem(title: l.rawValue, action: #selector(setLook(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = l.rawValue
+            item.state = store.look == l ? .on : .off
+            lookMenu.addItem(item)
+        }
+        look.submenu = lookMenu
+        menu.addItem(look)
         let sound = NSMenuItem(title: "Sound", action: nil, keyEquivalent: "")
         let soundMenu = NSMenu()
         for lvl in BirdCall.Level.allCases {
@@ -343,6 +354,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func toggleHidden() { hidden.toggle(); store.hidden = hidden; layout() }
     @objc func snoozeAll(_ sender: NSMenuItem) { store.snoozeAll(minutes: Double(sender.tag)) }
     @objc func wakeAll() { store.wakeAll() }
+    @objc func setLook(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let l = Store.Look(rawValue: raw) else { return }
+        store.look = l
+        rebuildMenu()
+    }
     @objc func setSound(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let lvl = BirdCall.Level(rawValue: raw) else { return }
         BirdCall.level = lvl

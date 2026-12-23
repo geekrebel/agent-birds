@@ -13,18 +13,20 @@ Floating desktop pets, one per Claude Code or Gemini desktop app agent session, 
 
 | Pet | Meaning |
 | --- | --- |
-| Thinking dots, pecking | working |
-| Orange `!`, flapping, bubble (always shown) | needs you (question, plan approval, permission prompt) |
+| Thinking dots (birds peck) | working |
+| Orange `!` (birds flap), bubble (always shown) | needs you (question, plan approval, permission prompt) |
 | Green check, green name tag, faint green glow | finished its turn; hover to see the summary bubble |
 | Still, faded, "z" | you've already looked |
 
-The birds stay in their spot: no hopping or shaking. After 10 minutes of waiting, a pet that needs you gets a faint red glow.
+The pets stay in their spot: no hopping or shaking. After 10 minutes of waiting, a pet that needs you gets a faint red glow.
 
 The label is a short phrase taken from the session title (picked on your Mac, no network). Right-click › Rename… sets your own; names are saved in `~/.agent-birds/names.json`. Scheduled runs (Claude Code sessions started by a scheduled task, and scheduled Claude chats) get no pet.
 
-## The birds
+## The pets
 
-Every pet is an Australian bird, drawn with the pixel sprites from the G'day Bird app (two frames each, Santa hats through December). The twelve core birds are handed out first: Kookaburra, Magpie, Cockatoo, Galah, Lorikeet, Lyrebird, Willie (wagtail), Fairy-wren, Frogmouth, Ibis, Swan and Rosella. With more than twelve pets the spares join: Miner, Plover (masked lapwing), Pigeon, Butcherbird, Kingfisher and Eastie (eastern rosella). Two pets on screen never share a bird while a free one is left, and each session keeps its bird (saved in `~/.agent-birds/birds.json`).
+Pets come in two looks, switched under 🐦 › Look. **Critters** (default) are 18 round characters drawn for this app in `Sources/AgentBirds/Critters.swift`: Bear, Bunny, Cat, Fox, Chick, Koala, Hedgehog, Pig, Turtle, Bee, Ghost, Cactus, Mushroom, Strawberry, Robot, Cloud, Avocado and Mouse. Their faces show the state: open eyes working, surprised needs you, big smile done, eyes closed seen. Each critter goes with one of the birds below and uses its call.
+
+With **Pixel birds**, every pet is an Australian bird, drawn with the pixel sprites from the G'day Bird app (two frames each, Santa hats through December). The twelve core birds are handed out first: Kookaburra, Magpie, Cockatoo, Galah, Lorikeet, Lyrebird, Willie (wagtail), Fairy-wren, Frogmouth, Ibis, Swan and Rosella. With more than twelve pets the spares join: Miner, Plover (masked lapwing), Pigeon, Butcherbird, Kingfisher and Eastie (eastern rosella). Two pets on screen never share a bird while a free one is left, and each session keeps its bird (saved in `~/.agent-birds/birds.json`).
 
 To refresh the sprites after changing them in G'day Bird, run `python3 tools/import_birds.py` (it reads `~/code/gdaybird`) and rebuild.
 

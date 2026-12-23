@@ -19,6 +19,11 @@ final class Store: ObservableObject {
     /// Nags (one combined reminder for every waiting pet) start after 10 minutes,
     /// repeat every 3, and stop once a pet has waited 30.
     let nagStart: Double = 600, nagEvery: Double = 180, nagStop: Double = 1800
+    enum Look: String, CaseIterable { case critters = "Critters", birds = "Pixel birds" }
+    @Published var look = Look(rawValue: UserDefaults.standard.string(forKey: "petLook") ?? "") ?? .critters {
+        didSet { UserDefaults.standard.set(look.rawValue, forKey: "petLook") }
+    }
+
     /// Pet size, 1 = normal. Bubbles keep their size so they stay readable.
     static let sizes: ClosedRange<CGFloat> = 0.5...1.4
     @Published var scale: CGFloat = {

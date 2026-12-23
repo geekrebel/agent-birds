@@ -110,7 +110,7 @@ struct PetView: View {
                 VStack(spacing: 2) {
                     ZStack {
                         if linked { LinkHalo(t: t) }
-                        BirdPet(birdId: store.bird(for: record.id).id, mood: mood, t: t + Double(seed % 100), level: level, linked: linked)
+                        BirdPet(birdId: store.bird(for: record.id).id, mood: mood, t: t + Double(seed % 100), level: level, linked: linked, critter: store.look == .critters)
                     }
                         .frame(width: petArtWidth, height: petArtHeight)
                         .scaleEffect(mood == .sleepy && !linked ? 0.85 : 1.0, anchor: .bottom)
@@ -166,6 +166,8 @@ struct BirdPet: View {
     let t: Double
     let level: Int
     var linked = false
+    /// Draw the critter that goes with this bird instead.
+    var critter = false
 
     static let palette: [Character: Color] = {
         func hex(_ v: UInt32) -> Color {
@@ -202,13 +204,22 @@ struct BirdPet: View {
     }
 
     var body: some View {
-        sprite
+        art
             .shadow(color: glow ?? .black.opacity(0.45), radius: glow == nil ? 1.5 : 3, y: glow == nil ? 1 : 0)
             .opacity(mood == .sleepy && !linked ? 0.8 : 1)
             .frame(width: petArtWidth, height: petArtHeight, alignment: .bottom)
             .overlay(alignment: .topLeading) { badge }
             .overlay(alignment: .topLeading) { if mood == .working { thinkingDots } }
             .overlay(alignment: .topLeading) { if mood == .sleepy && !linked { zzz } }
+    }
+
+    @ViewBuilder var art: some View {
+        if critter {
+            CritterPet(index: birdRoster.firstIndex { $0.id == birdId } ?? 0, mood: mood)
+                .frame(width: petArtWidth, height: petArtHeight, alignment: .bottom)
+        } else {
+            sprite
+        }
     }
 
     var sprite: some View {
