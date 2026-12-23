@@ -20,7 +20,7 @@ Floating desktop pets, one per Claude Code or Gemini desktop app agent session, 
 
 The birds hop, bob and flap in their spot; turn off Hop and bob in Settings to have them stand still. After 10 minutes of waiting, a pet that needs you gets a faint red glow.
 
-The label is a short phrase taken from the session title (picked on your Mac, no network). Right-click › Rename… sets your own; names are saved in `~/.agent-birds/names.json`. Scheduled runs (Claude Code sessions started by a scheduled task, and scheduled Claude chats) get a pet too, unless you turn off Include scheduled runs in Settings.
+The label is a short phrase taken from the session title (picked on your Mac, no network). Right-click › Rename… sets your own; names are saved in `~/.agent-birds/names.json`. Scheduled runs (Claude Code sessions started by a scheduled task, and scheduled Claude chats) get a pet too, unless you turn off Include scheduled runs in Settings. All runs of one Claude Code scheduled task share a single pet, which shows the latest run (or one that is waiting for your answer).
 
 ## Settings and decks
 

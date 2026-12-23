@@ -47,17 +47,27 @@ enum ClaudeDesktop {
         return nil
     }
 
-    private static var scheduled: [String: Bool] = [:]     // host id -> started by a scheduled task
+    /// host id -> the scheduled task that started it ("" = none, or one without an id).
+    private static var tasks: [String: (scheduled: Bool, id: String)] = [:]
 
-    /// True for runs a scheduled task started. Those get no pet.
-    static func isScheduled(hostId: String) -> Bool {
-        if let s = scheduled[hostId] { return s }
+    private static func task(hostId: String) -> (scheduled: Bool, id: String)? {
+        if let t = tasks[hostId] { return t }
         guard let f = file(hostId: hostId),
               let d = try? Data(contentsOf: f),
-              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return false }
-        let s = (o["scheduledTaskId"] as? String)?.isEmpty == false || o["cronMade"] as? Bool == true
-        scheduled[hostId] = s
-        return s
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
+        let id = o["scheduledTaskId"] as? String ?? ""
+        let t = (scheduled: !id.isEmpty || o["cronMade"] as? Bool == true, id: id)
+        tasks[hostId] = t
+        return t
+    }
+
+    /// True for runs a scheduled task started.
+    static func isScheduled(hostId: String) -> Bool { task(hostId: hostId)?.scheduled ?? false }
+
+    /// Which scheduled task started this run. Every run is a new session with the same task id.
+    static func taskId(hostId: String) -> String? {
+        guard let id = task(hostId: hostId)?.id, !id.isEmpty else { return nil }
+        return id
     }
 
     static func title(hostId: String) -> String? {
