@@ -89,10 +89,36 @@ final class Store: ObservableObject {
 
     func hostId(for r: SessionRecord) -> String? { r.hostSessionId ?? hostIds[r.id] }
 
+    private static let taskPrefix = "task:"
+
+    /// Whose pet this is: the session's own, or one shared by every run of a scheduled task.
+    /// A run you wrote in yourself is a normal conversation and gets its own pet.
+    func seat(_ r: SessionRecord) -> String {
+        guard r.source == "claude", r.prompt == nil, let host = hostId(for: r),
+              let task = ClaudeDesktop.taskId(hostId: host) else { return r.id }
+        return Self.taskPrefix + task
+    }
+
+    /// One session per pet. For a scheduled task that's a run waiting for your answer, else the
+    /// latest run. Results replaced by a newer finished run are cleared away.
+    private func onePerSeat(_ all: [SessionRecord]) -> [SessionRecord] {
+        Dictionary(grouping: all, by: seat).flatMap { seat, group -> [SessionRecord] in
+            guard seat.hasPrefix(Self.taskPrefix), group.count > 1 else { return group }
+            let runs = group.sorted { $0.updated > $1.updated }
+            if let latest = runs.first(where: { $0.state == .done }) {
+                for r in runs where r.state == .done && r.id != latest.id {
+                    try? FileManager.default.removeItem(at: Paths.sessions.appendingPathComponent("\(r.id).json"))
+                }
+            }
+            return [runs.first { $0.state == .needsInput && wantsYou($0) } ?? runs[0]]
+        }
+    }
+
     /// The character for a session: stable, and not shared with another session while
     /// a free one exists. The twelve core birds are handed out before the spares.
     /// Each deck keeps its own picks, so switching back gives everyone their old bird.
-    func bird(for id: String) -> Deck.Character {
+    func bird(for r: SessionRecord) -> Deck.Character {
+        let id = seat(r)
         let deck = Decks.shared.current, all = deck.characters
         func key(_ id: String) -> String { deck.id == Deck.birdsId ? id : "\(deck.id)|\(id)" }
         if let b = birds[key(id)], let c = all.first(where: { $0.id == b }) { return c }
@@ -120,7 +146,7 @@ final class Store: ObservableObject {
     /// Name a pet yourself; an empty name goes back to the automatic one.
     func rename(_ r: SessionRecord, to name: String) {
         let clean = TextUtil.clean(name, max: 40)
-        names[r.id] = clean.isEmpty ? nil : clean
+        names[seat(r)] = clean.isEmpty ? nil : clean
     }
 
     /// Ask for a new name in a small window.
@@ -145,10 +171,10 @@ final class Store: ObservableObject {
     /// The pet's name: a short phrase for what it's working on. Two pets never share one
     /// while the later one has another to offer.
     func label(for r: SessionRecord) -> String {
-        if let mine = names[r.id] { return mine }
+        if let mine = names[seat(r)] { return mine }
         if r.id.hasPrefix("gemchat-") { return "Gemini" }
         var taken = Set(names.values)
-        for v in visible where names[v.id] == nil {
+        for v in visible where names[seat(v)] == nil {
             let options = Words.names(for: topic(for: v))
             let word = options.first { !taken.contains($0) } ?? options.first ?? v.project
             if v.id == r.id { return word }
@@ -158,7 +184,7 @@ final class Store: ObservableObject {
     }
 
     private func call(_ r: SessionRecord) {
-        Decks.shared.call(bird(for: r.id).id, volume: r.state == .needsInput ? 1 : 0.6)
+        Decks.shared.call(bird(for: r).id, volume: r.state == .needsInput ? 1 : 0.6)
     }
 
     /// One call from the chosen deck, at the current volume.
@@ -187,13 +213,13 @@ final class Store: ObservableObject {
     /// Still on screen: unseen results stay up to a day, everything else until
     /// 8 hours without activity (counted from when a snooze ends, if later).
     func isAround(_ r: SessionRecord) -> Bool {
-        let quiet = now - max(r.updated, snoozes[r.id] ?? 0)
+        let quiet = now - max(r.updated, snoozes[seat(r)] ?? 0)
         return wantsYou(r) ? quiet < unseenLimit : quiet < idleLimit
     }
 
     /// Seconds of snooze left for this pet (its own or snooze-all), nil if awake.
     func snoozeLeft(_ r: SessionRecord) -> Double? {
-        let until = max(snoozes[r.id] ?? 0, snoozes["*"] ?? 0)
+        let until = max(snoozes[seat(r)] ?? 0, snoozes["*"] ?? 0)
         return until > now ? until - now : nil
     }
 
@@ -203,7 +229,7 @@ final class Store: ObservableObject {
 
     func snooze(_ r: SessionRecord, minutes: Double) {
         now = Date().timeIntervalSince1970
-        snoozes[r.id] = now + minutes * 60
+        snoozes[seat(r)] = now + minutes * 60
         reload()
     }
 
@@ -214,7 +240,7 @@ final class Store: ObservableObject {
     }
 
     func wake(_ r: SessionRecord) {
-        snoozes[r.id] = nil
+        snoozes[seat(r)] = nil
         if snoozes["*"] != nil { snoozes["*"] = nil }
         reload()
     }
@@ -226,17 +252,17 @@ final class Store: ObservableObject {
 
     /// Snoozes that ran out: drop them and give the pets that still want you a chime.
     private func expireSnoozes(_ all: [SessionRecord]) {
-        let ids = Set(all.map(\.id))
+        let ids = Set(all.map(seat))
         var next = snoozes
         var woke: [String] = []
-        for (id, until) in snoozes where until <= now || (id != "*" && !ids.contains(id)) {
+        for (id, until) in snoozes where until <= now || (id != "*" && !id.hasPrefix(Self.taskPrefix) && !ids.contains(id)) {
             next[id] = nil
             if until <= now { woke.append(id) }
         }
         guard next != snoozes else { return }
         snoozes = next
         let wokeAll = woke.contains("*")
-        let ringing = all.filter { (wokeAll || woke.contains($0.id)) && needsAttention($0) }
+        let ringing = all.filter { (wokeAll || woke.contains(seat($0))) && needsAttention($0) }
         if let r = ringing.first(where: { $0.state == .needsInput }) ?? ringing.first {
             if silenced { pendingCall.formUnion(ringing.map(\.id)) } else { call(r); lastNag = now }
         }
@@ -262,6 +288,8 @@ final class Store: ObservableObject {
             all.append(r)
         }
 
+        all = onePerSeat(all)
+
         // Gemini chats: if the Gemini app is in front you're already reading the reply.
         if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == GeminiChats.bundle {
             for r in all where r.id.hasPrefix("gemchat-") && needsAttention(r) { acked[r.id] = r.since }
@@ -274,13 +302,13 @@ final class Store: ObservableObject {
         // Fixed places: order by when each pet first appeared, newest on the left,
         // so existing pets never move when another one changes state.
         var orderChanged = false
-        for r in shown where firstSeen[r.id] == nil { firstSeen[r.id] = now; orderChanged = true }
-        let ids = Set(all.map(\.id))
+        for r in shown where firstSeen[seat(r)] == nil { firstSeen[seat(r)] = now; orderChanged = true }
+        let ids = Set(all.map(seat))
         for id in firstSeen.keys where !ids.contains(id) { firstSeen[id] = nil; orderChanged = true }
         if orderChanged, let d = try? JSONEncoder().encode(firstSeen) { try? d.write(to: Paths.order, options: .atomic) }
 
         var sorted = shown.sorted {
-            let a = firstSeen[$0.id] ?? 0, b = firstSeen[$1.id] ?? 0
+            let a = firstSeen[seat($0)] ?? 0, b = firstSeen[seat($1)] ?? 0
             return a != b ? a > b : $0.id < $1.id
         }
         // More pets than fit on screen: drop the stalest ones that don't need you.

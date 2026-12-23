@@ -115,13 +115,13 @@ struct PetView: View {
                     ZStack {
                         // The art stands on the bottom of its frame, so its middle is a little low.
                         if linked { LinkHalo(t: t, ring: petArtWidth * 1.3).offset(y: (petArtHeight - petArtWidth) / 2) }
-                        BirdPet(birdId: store.bird(for: record.id).id, mood: mood, t: t + Double(seed % 100), level: level, linked: linked)
+                        BirdPet(birdId: store.bird(for: record).id, mood: mood, t: t + Double(seed % 100), level: level, linked: linked)
                     }
                         .frame(width: petArtWidth, height: petArtHeight)
                         .offset(y: prefs.lively ? hop(t: t, level: level) * 0.5 : 0)
                         .rotationEffect(.degrees(prefs.lively ? shake(t: t, level: level) : 0), anchor: .bottom)
                         .scaleEffect(mood == .sleepy && !linked ? 0.85 : 1.0, anchor: .bottom)
-                    Text("\(snoozeLeft != nil ? "💤 " : "")\(record.source == "gemini" ? "✦ " : "")\(prefs.showNames ? store.bird(for: record.id).name + " · " : "")\(store.label(for: record))")
+                    Text("\(snoozeLeft != nil ? "💤 " : "")\(record.source == "gemini" ? "✦ " : "")\(prefs.showNames ? store.bird(for: record).name + " · " : "")\(store.label(for: record))")
                         .font(.system(size: 9 * petScale, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                         .lineLimit(2)
