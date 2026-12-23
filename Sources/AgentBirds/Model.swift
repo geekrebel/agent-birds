@@ -36,6 +36,7 @@ enum Paths {
     static let order = root.appendingPathComponent("order.json")
     static let snooze = root.appendingPathComponent("snooze.json")
     static let birds = root.appendingPathComponent("birds.json")
+    static let decks = root.appendingPathComponent("decks")
     static let names = root.appendingPathComponent("names.json")
     static let access = root.appendingPathComponent("accessibility.txt")
     static let dismissed = root.appendingPathComponent("dismissed.json")

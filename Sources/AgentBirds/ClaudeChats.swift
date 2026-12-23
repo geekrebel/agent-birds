@@ -142,7 +142,7 @@ enum ClaudeChats {
             let id = id(for: c.title)
             if listed.contains(id) { continue }   // same title twice: first (newest) wins
             listed.insert(id)
-            if isScheduled(c) {
+            if !Prefs.shared.showScheduled, isScheduled(c) {
                 if load(id) != nil { try? FileManager.default.removeItem(at: file(id)) }
                 continue
             }

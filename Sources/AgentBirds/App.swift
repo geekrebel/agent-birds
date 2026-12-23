@@ -5,6 +5,9 @@ import SwiftUI
 final class PetPanel: NSPanel {
     override var canBecomeKey: Bool { true }   // needed for context menus
     override var canBecomeMain: Bool { false }
+    /// The empty space for the top pet's bubble may reach past the menu bar. Left alone,
+    /// macOS would push a tall column down to the bottom of the screen to make it fit.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     /// Two-finger swipe over the pets: true = to the right (away), false = to the left (back).
     var onSwipe: ((Bool) -> Void)?
@@ -69,11 +72,16 @@ final class PetHost<V: View>: NSHostingView<V> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+extension Notification.Name {
+    static let openAgentBirdsSettings = Notification.Name("com.agentbirds.openSettings")
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = Store()
     var panel: PetPanel!
     var statusItem: NSStatusItem!
+    var settings: NSWindow?
     /// How far you dragged the pets from their usual place; kept over restarts.
     var moved = CGSize(width: UserDefaults.standard.double(forKey: "movedX"), height: UserDefaults.standard.double(forKey: "movedY"))
     var movedBefore = CGSize.zero
@@ -131,6 +139,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = NSMenu()
         NSApp.mainMenu?.addItem(editItem)
 
+        let close = NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        edit.addItem(close)
+
+        Prefs.shared.objectWillChange.sink { [weak self] _ in
+            // After the new value is in place.
+            DispatchQueue.main.async { self?.store.reload(); self?.layout() }
+        }.store(in: &bag)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(openSettings), name: .openAgentBirdsSettings, object: nil)
         store.$snoozes.sink { [weak self] _ in
             DispatchQueue.main.async { self?.layout() }
         }.store(in: &bag)
@@ -169,7 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func layout() {
-        // Column on the right edge; the lowest pet sits 25% of the screen up from the bottom.
+        // Column on the right edge; the lowest pet sits 10% of the screen up from the bottom.
         if let screen = NSScreen.main {
             let vf = screen.visibleFrame
             let fit = max(1, Int((vf.maxY - bottomY(screen) - 68) / petRowHeight))
@@ -218,7 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func moveHome() { moved = .zero; saveMoved() }
 
     func bottomY(_ screen: NSScreen) -> CGFloat {
-        max(screen.visibleFrame.minY + 4, screen.frame.minY + screen.frame.height * 0.25)
+        max(screen.visibleFrame.minY + 4, screen.frame.minY + screen.frame.height * 0.10)
     }
 
     /// Hover = pointer over a pet or its label; it stays while the pointer moves
@@ -296,6 +312,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ask.target = self
             menu.addItem(ask)
         }
+        let prefs = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        prefs.target = self
+        menu.addItem(prefs)
         let folder = NSMenuItem(title: "Open sessions folder", action: #selector(openFolder), keyEquivalent: "")
         folder.target = self
         menu.addItem(folder)
@@ -310,10 +329,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func wakeAll() { store.wakeAll() }
     @objc func setSound(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let lvl = BirdCall.Level(rawValue: raw) else { return }
-        BirdCall.level = lvl
+        Prefs.shared.sound = lvl
         rebuildMenu()
-        if lvl != .off { BirdCall.play("australian-magpie") }   // a sample at the new level
+        store.sampleCall()   // at the new level
     }
+    @objc func openSettings() {
+        Decks.shared.refresh()
+        if settings == nil {
+            let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            w.title = "Agent Birds Settings"
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: SettingsView(store: store) { [weak self] in self?.moveHome() })
+            w.setContentSize(NSSize(width: 440, height: 640))
+            w.center()
+            settings = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settings?.makeKeyAndOrderFront(nil)
+        settings?.orderFrontRegardless()   // macOS may refuse to bring the app forward
+    }
+
     @objc func askAccessibility() { FocusWatch.requestPermission() }
     @objc func openFolder() { NSWorkspace.shared.open(Paths.sessions) }
 

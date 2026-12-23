@@ -9,7 +9,7 @@ Floating desktop pets, one per Claude Code or Gemini desktop app agent session, 
 - The same plugin also covers the Antigravity app, which reads the same `~/.gemini/config` folder.
 - Ordinary Gemini desktop app chats don't run hooks. The overlay reads the app's local chat cache read-only (`~/Library/Caches/com.google.GeminiMacOS/Gemini/user1/ChatInfo2.store`) and shows a ✦ "Done" pet when Gemini replies. If the Gemini app is already in front, the pet is marked seen automatically.
 - The hook writes one small JSON file per session to `~/.agent-birds/sessions/`.
-- The overlay app reads that folder every second and draws the pets in a column at the right edge of the screen that was active when it started, the lowest one 25% of the screen height up from the bottom, until you drag them elsewhere. Bubbles open to the left of their pet.
+- The overlay app reads that folder every second and draws the pets in a column at the right edge of the screen that was active when it started, the lowest one 10% of the screen height up from the bottom, until you drag them elsewhere. Bubbles open to the left of their pet.
 
 | Pet | Meaning |
 | --- | --- |
@@ -18,13 +18,27 @@ Floating desktop pets, one per Claude Code or Gemini desktop app agent session, 
 | Green check, green name tag, faint green glow | finished its turn; hover to see the summary bubble |
 | Still, faded, "z" | you've already looked |
 
-The birds stay in their spot: no hopping or shaking. After 10 minutes of waiting, a pet that needs you gets a faint red glow.
+The birds hop, bob and flap in their spot; turn off Hop and bob in Settings to have them stand still. After 10 minutes of waiting, a pet that needs you gets a faint red glow.
 
-The label is a short phrase taken from the session title (picked on your Mac, no network). Right-click › Rename… sets your own; names are saved in `~/.agent-birds/names.json`. Scheduled runs (Claude Code sessions started by a scheduled task, and scheduled Claude chats) get no pet.
+The label is a short phrase taken from the session title (picked on your Mac, no network). Right-click › Rename… sets your own; names are saved in `~/.agent-birds/names.json`. Scheduled runs (Claude Code sessions started by a scheduled task, and scheduled Claude chats) get a pet too, unless you turn off Include scheduled runs in Settings.
+
+## Settings and decks
+
+🐦 › Settings… (or `agentbirds settings`) has the deck, size, movement, character names, Santa hats, volume, scheduled runs, and how long quiet pets stay.
+
+A deck is a set of characters. Birds are built in. To add your own, put a folder of pictures in `~/.agent-birds/decks`; the folder name is the deck's name and each picture is a character:
+
+```
+~/.agent-birds/decks/My Deck/Rocky.png     the character
+~/.agent-birds/decks/My Deck/Rocky-2.png   optional second frame
+~/.agent-birds/decks/My Deck/Rocky.wav     optional call (.mp3, .m4a and .aiff work too); without one it's a soft pop
+```
+
+Square pictures with a transparent background look best. Each deck remembers who it gave to which session. Decks stay on your Mac; they aren't part of this repo.
 
 ## The birds
 
-Every pet is an Australian bird, drawn with the pixel sprites from the G'day Bird app (two frames each, Santa hats through December). The twelve core birds are handed out first: Kookaburra, Magpie, Cockatoo, Galah, Lorikeet, Lyrebird, Willie (wagtail), Fairy-wren, Frogmouth, Ibis, Swan and Rosella. With more than twelve pets the spares join: Miner, Plover (masked lapwing), Pigeon, Butcherbird, Kingfisher and Eastie (eastern rosella). Two pets on screen never share a bird while a free one is left, and each session keeps its bird (saved in `~/.agent-birds/birds.json`).
+Every pet is an Australian bird, drawn with the pixel sprites from the G'day Bird app (two frames each, Santa hats through December unless you turn them off). The twelve core birds are handed out first: Kookaburra, Magpie, Cockatoo, Galah, Lorikeet, Lyrebird, Willie (wagtail), Fairy-wren, Frogmouth, Ibis, Swan and Rosella. With more than twelve pets the spares join: Miner, Plover (masked lapwing), Pigeon, Butcherbird, Kingfisher and Eastie (eastern rosella). Two pets on screen never share a bird while a free one is left, and each session keeps its bird (saved in `~/.agent-birds/birds.json`).
 
 To refresh the sprites after changing them in G'day Bird, run `python3 tools/import_birds.py` (it reads `~/code/gdaybird`) and rebuild.
 
@@ -42,7 +56,7 @@ Calls are deliberately soft: high notes are pulled down, harsh overtones are fil
 
 A bubble shows the session's title and the agent's latest reply or question. **Hover** a pet to read the first paragraphs, with buttons: Open, Seen, snooze 15m or 1h (Wake when snoozed). The ✕ at the pet's top right sends it away until something new happens.
 
-**Click** a pet to bring its app to the front and mark it seen. **Right-click** for: rename, mark seen, snooze, dismiss. **Drag** a pet to move them all (🐦 › Move pets back to the corner undoes it). **Swipe right** with two fingers to tuck them into a tab at the screen edge; click the tab or swipe left to bring them back. The tab is green when something finished and orange when something needs you. The 🐦 menu-bar icon shows how many need you, and has Hide and Quit.
+**Click** a pet to bring its app to the front and mark it seen. **Right-click** for: rename, mark seen, snooze, dismiss. **Drag** a pet to move them all (🐦 › Move pets back to the corner undoes it). **Swipe right** with two fingers to tuck them into a tab at the screen edge; click the tab or swipe left to bring them back. The tab is green when something finished and orange when something needs you. The 🐦 menu-bar icon shows how many need you, and has Settings, Hide and Quit.
 
 ## Commands
 
@@ -59,7 +73,7 @@ swift build -c release                      # build
 Each pet keeps the spot where it first appeared; new pets join at the top, so the others never move. The order is saved in `~/.agent-birds/order.json`. When pets disappear:
 
 - **Results you haven't seen stay.** A pet that needs you, or has finished and you haven't looked yet, stays for up to 24 hours, even if its session has ended. Once you've seen it, it follows the rules below.
-- **Everything else goes after 8 hours with no agent activity** (a message, a reply, a tool run). Looking at a session doesn't count as activity.
+- **Everything else goes after 8 hours with no agent activity** (3 or 24 if you pick that in Settings) (a message, a reply, a tool run). Looking at a session doesn't count as activity.
 - **Ended sessions** lose their pet as soon as it has nothing unseen to show.
 - The ✕ (or right-click › Dismiss pet) removes one any time. If more pets exist than fit on screen, the stalest ones that don't need you are left out.
 

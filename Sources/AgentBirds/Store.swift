@@ -50,7 +50,7 @@ final class Store: ObservableObject {
         }
     }
     /// Pets with no activity for this long disappear on their own…
-    let idleLimit: Double = 8 * 3600
+    var idleLimit: Double { Double(Prefs.shared.idleHours) * 3600 }
     /// …except ones that still want you (unseen "needs you" or "done"): those stay this long.
     let unseenLimit: Double = 24 * 3600
     private var chimed: [String: Double] = [:]
@@ -82,15 +82,18 @@ final class Store: ObservableObject {
 
     func hostId(for r: SessionRecord) -> String? { r.hostSessionId ?? hostIds[r.id] }
 
-    /// The bird for a session: stable, and not shared with another visible pet while
+    /// The character for a session: stable, and not shared with another session while
     /// a free one exists. The twelve core birds are handed out before the spares.
-    func bird(for id: String) -> (id: String, name: String) {
-        if let b = birds[id], let r = birdRoster.first(where: { $0.id == b }) { return r }
-        let used = Set(visible.compactMap { birds[$0.id] })
-        let core = 12, start = stableHash(id) % core
-        let order = (0..<core).map { birdRoster[(start + $0) % core] } + birdRoster.dropFirst(core)
+    /// Each deck keeps its own picks, so switching back gives everyone their old bird.
+    func bird(for id: String) -> Deck.Character {
+        let deck = Decks.shared.current, all = deck.characters
+        func key(_ id: String) -> String { deck.id == Deck.birdsId ? id : "\(deck.id)|\(id)" }
+        if let b = birds[key(id)], let c = all.first(where: { $0.id == b }) { return c }
+        let used = Set(birds.values)   // every session on file, also ones not on screen
+        let core = deck.id == Deck.birdsId ? 12 : all.count, start = stableHash(id) % core
+        let order = (0..<core).map { all[(start + $0) % core] } + all.dropFirst(core)
         let pick = order.first { !used.contains($0.id) } ?? order[0]
-        birds[id] = pick.id
+        birds[key(id)] = pick.id
         return pick
     }
 
@@ -148,7 +151,13 @@ final class Store: ObservableObject {
     }
 
     private func call(_ r: SessionRecord) {
-        BirdCall.play(bird(for: r.id).id, volume: r.state == .needsInput ? 1 : 0.6)
+        Decks.shared.call(bird(for: r.id).id, volume: r.state == .needsInput ? 1 : 0.6)
+    }
+
+    /// One call from the chosen deck, at the current volume.
+    func sampleCall() {
+        let deck = Decks.shared.current
+        Decks.shared.call(deck.id == Deck.birdsId ? "australian-magpie" : deck.characters[0].id, volume: 1)
     }
 
     func start() {
@@ -236,7 +245,7 @@ final class Store: ObservableObject {
             guard let d = try? Data(contentsOf: url),
                   let r = try? JSONDecoder().decode(SessionRecord.self, from: d) else { continue }
             if now - r.updated > unseenLimit { try? fm.removeItem(at: url); continue }
-            if r.source == "claude", let host = hostId(for: r), ClaudeDesktop.isScheduled(hostId: host) { continue }
+            if !Prefs.shared.showScheduled, r.source == "claude", let host = hostId(for: r), ClaudeDesktop.isScheduled(hostId: host) { continue }
             // An ended session's pet goes once you've seen it.
             if r.ended == true, !wantsYou(r) { try? fm.removeItem(at: url); continue }
             all.append(r)
@@ -274,7 +283,7 @@ final class Store: ObservableObject {
 
         watchFocus(sorted)
         playSounds(all)
-        for id in birds.keys where !ids.contains(id) { birds[id] = nil }
+        for key in birds.keys where !ids.contains(String(key.split(separator: "|").last ?? "")) { birds[key] = nil }
     }
 
     /// The session you're looking at: its pet gets a highlight while it's on screen,

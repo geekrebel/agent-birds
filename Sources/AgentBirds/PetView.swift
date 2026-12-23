@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Pets stand in a column at the right edge of the screen, the lowest one 25% up
+/// Pets stand in a column at the right edge of the screen, the lowest one 10% up
 /// from the bottom, until you drag them elsewhere. Each row is a pet with its label; its bubble opens to the left.
 let petColumnWidth: CGFloat = 96
-let petRowHeight: CGFloat = 106
-let petArtWidth: CGFloat = 60
-let petArtHeight: CGFloat = 68
+var petRowHeight: CGFloat { Prefs.shared.size.row }
+var petArtWidth: CGFloat { Prefs.shared.size.art }
+var petArtHeight: CGFloat { petArtWidth + 8 }
 let bubbleWidth: CGFloat = 280
 let bubbleGap: CGFloat = 2
 let bubbleMargin: CGFloat = 14        // room left of the bubble for its shadow
@@ -19,6 +19,7 @@ let doneGreen = Color(red: 0.07, green: 0.60, blue: 0.29)
 
 struct PetsView: View {
     @ObservedObject var store: Store
+    @ObservedObject var prefs = Prefs.shared
 
     var body: some View {
         if store.tucked { TuckedTab(store: store) } else { pets }
@@ -68,6 +69,7 @@ struct PetView: View {
     let record: SessionRecord
     let attention: Bool
     @ObservedObject var store: Store
+    @ObservedObject var prefs = Prefs.shared
     /// How tall this pet's bubble can get before it leaves the screen.
     var bubbleRoom: CGFloat = petRowHeight + bubbleOverhang
 
@@ -79,8 +81,8 @@ struct PetView: View {
     var seed: Int { stableHash(record.id) }
 
     var body: some View {
-        // Pets stand still, so a slow clock is plenty for the dots and halo.
-        TimelineView(.animation(minimumInterval: mood == .sleepy || mood == .done ? 0.5 : 0.2)) { ctx in
+        // When they stand still, a slow clock is plenty for the dots and halo.
+        TimelineView(.animation(minimumInterval: prefs.lively ? 1.0 / 30.0 : mood == .sleepy || mood == .done ? 0.5 : 0.2)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             let wait = ctx.date.timeIntervalSince1970 - record.since
             let snoozeLeft = store.snoozeLeft(record)
@@ -108,13 +110,15 @@ struct PetView: View {
                 .frame(width: bubbleWidth + bubbleTail, height: petRowHeight, alignment: .bottomTrailing)
                 VStack(spacing: 2) {
                     ZStack {
-                        if linked { LinkHalo(t: t) }
+                        if linked { LinkHalo(t: t).scaleEffect(petArtWidth / 60) }
                         BirdPet(birdId: store.bird(for: record.id).id, mood: mood, t: t + Double(seed % 100), level: level, linked: linked)
                     }
                         .frame(width: petArtWidth, height: petArtHeight)
+                        .offset(y: prefs.lively ? hop(t: t, level: level) * 0.5 : 0)
+                        .rotationEffect(.degrees(prefs.lively ? shake(t: t, level: level) : 0), anchor: .bottom)
                         .scaleEffect(mood == .sleepy && !linked ? 0.85 : 1.0, anchor: .bottom)
-                    Text("\(snoozeLeft != nil ? "💤 " : "")\(record.source == "gemini" ? "✦ " : "")\(store.label(for: record))")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    Text("\(snoozeLeft != nil ? "💤 " : "")\(record.source == "gemini" ? "✦ " : "")\(prefs.showNames ? store.bird(for: record.id).name + " · " : "")\(store.label(for: record))")
+                        .font(.system(size: prefs.size.font, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
@@ -153,9 +157,28 @@ struct PetView: View {
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: showBubble)
         }
     }
+
+    func hop(t: Double, level: Int) -> CGFloat {
+        switch mood {
+        case .working: return CGFloat(sin(t * 2.2) * 3)
+        case .sleepy: return CGFloat(sin(t * 0.8) * 1.5)
+        case .done:
+            let speed = 3.0 + Double(level) * 1.5
+            return -CGFloat(abs(sin(t * speed)) * (5 + Double(level) * 8))
+        case .needsYou:
+            let speed = 4.0 + Double(level) * 2
+            return -CGFloat(abs(sin(t * speed)) * (9 + Double(level) * 10))
+        }
+    }
+
+    func shake(t: Double, level: Int) -> Double {
+        guard level >= 2, mood == .needsYou || mood == .done else { return 0 }
+        return fmod(t, 3) < 0.6 ? sin(t * 28) * 8 : 0
+    }
 }
 
-/// One of the G'day Bird pixel birds (BirdSprites.swift), Santa hat in December.
+/// One of the G'day Bird pixel birds (BirdSprites.swift), Santa hat in December,
+/// or a picture from a deck folder (Decks.swift).
 struct BirdPet: View {
     let birdId: String
     let mood: Mood
@@ -174,7 +197,7 @@ struct BirdPet: View {
     }()
 
     var frames: [[String]] {
-        let december = Calendar.current.component(.month, from: Date()) == 12
+        let december = Prefs.shared.santa && Calendar.current.component(.month, from: Date()) == 12
         return (december ? birdSpritesSanta[birdId] : nil) ?? birdSprites[birdId] ?? birdSprites["laughing-kookaburra"]!
     }
 
@@ -198,13 +221,24 @@ struct BirdPet: View {
     }
 
     var body: some View {
-        sprite
+        art
             .shadow(color: glow ?? .black.opacity(0.45), radius: glow == nil ? 1.5 : 3, y: glow == nil ? 1 : 0)
             .opacity(mood == .sleepy && !linked ? 0.8 : 1)
             .frame(width: petArtWidth, height: petArtHeight, alignment: .bottom)
             .overlay(alignment: .topLeading) { badge }
             .overlay(alignment: .topLeading) { if mood == .working { thinkingDots } }
             .overlay(alignment: .topLeading) { if mood == .sleepy && !linked { zzz } }
+    }
+
+    @ViewBuilder var art: some View {
+        if let files = Decks.shared.character(birdId)?.frames, !files.isEmpty {
+            if let p = Decks.shared.picture(files[min(frameIndex, files.count - 1)]) {
+                Image(nsImage: p).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                    .frame(width: petArtWidth, height: petArtWidth, alignment: .bottom)
+            }
+        } else {
+            sprite
+        }
     }
 
     var sprite: some View {
@@ -354,6 +388,7 @@ struct Bubble: View {
         )
         .overlay(BubbleShape().stroke(level >= 2 ? Color.red.opacity(0.8) : .black.opacity(0.15),
                                       lineWidth: level >= 2 ? 2 : 1))
+        .scaleEffect(Prefs.shared.lively && level >= 1 ? 1 + 0.02 * sin(t * 6) : 1, anchor: .bottomTrailing)
         .padding(.trailing, bubbleTail)
         .padding(.bottom, 4)
     }
