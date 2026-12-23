@@ -1,23 +1,37 @@
 import SwiftUI
 
 /// Pets stand in a column at the right edge of the screen, the lowest one 10% up
-/// from the bottom. Each row is a pet with its label; its bubble opens to the left.
+/// from the bottom, until you drag them elsewhere. Each row is a pet with its label; its bubble opens to the left.
 let petColumnWidth: CGFloat = 96
-let petRowHeight: CGFloat = 72
-let bubbleWidth: CGFloat = 230
+var petRowHeight: CGFloat { Prefs.shared.size.row }
+var petArtWidth: CGFloat { Prefs.shared.size.art }
+var petArtHeight: CGFloat { petArtWidth + 8 }
+let bubbleWidth: CGFloat = 280
 let bubbleGap: CGFloat = 2
 let bubbleMargin: CGFloat = 14        // room left of the bubble for its shadow
 let bubbleTail: CGFloat = 7
-let bubbleOverhang: CGFloat = 170     // a tall bubble grows upward over the pets above
+let bubbleOverhang: CGFloat = 190     // a tall bubble grows upward over the pets above
+let tabSize = CGSize(width: 26, height: 64)   // what stays when the pets are swiped away
 let panelWidth: CGFloat = bubbleMargin + bubbleWidth + bubbleTail + bubbleGap + petColumnWidth
+
+/// Finished and not looked at yet: name tag, glow and badge.
+let doneGreen = Color(red: 0.07, green: 0.60, blue: 0.29)
 
 struct PetsView: View {
     @ObservedObject var store: Store
+    @ObservedObject var prefs = Prefs.shared
 
     var body: some View {
+        if store.tucked { TuckedTab(store: store) } else { pets }
+    }
+
+    var pets: some View {
         VStack(spacing: 0) {
-            ForEach(store.visible.prefix(store.maxVisible)) { r in
-                PetView(record: r, attention: store.needsAttention(r), store: store)
+            let shown = Array(store.visible.prefix(store.maxVisible))
+            ForEach(shown) { r in
+                let above = CGFloat(shown.firstIndex { $0.id == r.id } ?? 0)
+                PetView(record: r, attention: store.needsAttention(r), store: store,
+                        bubbleRoom: store.headroom + (above + 1) * petRowHeight)
                     .frame(width: panelWidth, height: petRowHeight, alignment: .trailing)
                     .zIndex(store.hoveredId == r.id ? 2 : (store.needsAttention(r) ? 1 : 0))
             }
@@ -28,12 +42,36 @@ struct PetsView: View {
 
 
 
+/// The tab at the screen edge while the pets are swiped away. Click it, or swipe left on it.
+struct TuckedTab: View {
+    @ObservedObject var store: Store
+
+    var body: some View {
+        let waiting = store.visible.filter(store.needsAttention)
+        let asks = waiting.contains { $0.state == .needsInput }
+        VStack(spacing: 3) {
+            Image(systemName: "chevron.left").font(.system(size: 10, weight: .heavy))
+            if !waiting.isEmpty { Text("\(waiting.count)").font(.system(size: 13, weight: .heavy, design: .rounded)) }
+        }
+        .foregroundStyle(.white)
+        .frame(width: tabSize.width, height: tabSize.height)
+        .background(UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10)
+            .fill(asks ? Color.orange : waiting.isEmpty ? .black.opacity(0.45) : doneGreen))
+        .contentShape(Rectangle())
+        .onTapGesture { store.tucked = false }
+        .help("Show pets")
+    }
+}
+
 enum Mood { case needsYou, done, working, sleepy }
 
 struct PetView: View {
     let record: SessionRecord
     let attention: Bool
     @ObservedObject var store: Store
+    @ObservedObject var prefs = Prefs.shared
+    /// How tall this pet's bubble can get before it leaves the screen.
+    var bubbleRoom: CGFloat = petRowHeight + bubbleOverhang
 
     var mood: Mood {
         if attention { return record.state == .needsInput ? .needsYou : .done }
@@ -41,11 +79,10 @@ struct PetView: View {
     }
 
     var seed: Int { stableHash(record.id) }
-    var bird: (id: String, name: String) { store.bird(for: record.id) }
-    var name: String { bird.name }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
+        // When they stand still, a slow clock is plenty for the dots and halo.
+        TimelineView(.animation(minimumInterval: prefs.lively ? 1.0 / 30.0 : mood == .sleepy || mood == .done ? 0.5 : 0.2)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             let wait = ctx.date.timeIntervalSince1970 - record.since
             let snoozeLeft = store.snoozeLeft(record)
@@ -61,9 +98,9 @@ struct PetView: View {
                     if showBubble {
                         Bubble(mood: mood, message: record.message, wait: wait, level: level, t: t,
                                snoozeLeft: snoozeLeft, state: record.state,
-                               context: store.titles[record.id] ?? record.title ?? record.project,
-                               folder: record.project, prompt: record.prompt,
-                               actions: hovered ? BubbleActions(record: record, store: store, snoozed: snoozeLeft != nil) : nil)
+                               topic: store.topic(for: record),
+                               actions: hovered ? BubbleActions(record: record, store: store, snoozed: snoozeLeft != nil) : nil,
+                               maxLines: min(14, max(2, Int((bubbleRoom - 100) / 14))))
                             .fixedSize(horizontal: false, vertical: true)
                             .transition(.scale(scale: 0.5, anchor: .bottomTrailing).combined(with: .opacity))
                             .onTapGesture { store.focus(record) }
@@ -73,29 +110,36 @@ struct PetView: View {
                 .frame(width: bubbleWidth + bubbleTail, height: petRowHeight, alignment: .bottomTrailing)
                 VStack(spacing: 2) {
                     ZStack {
-                        if linked { LinkHalo(t: t) }
-                        BirdPet(birdId: bird.id, mood: mood, t: t + Double(seed % 100), level: level, linked: linked)
+                        // The art stands on the bottom of its frame, so its middle is a little low.
+                        if linked { LinkHalo(t: t, ring: petArtWidth * 1.3).offset(y: (petArtHeight - petArtWidth) / 2) }
+                        BirdPet(birdId: store.bird(for: record.id).id, mood: mood, t: t + Double(seed % 100), level: level, linked: linked)
                     }
-                        .frame(width: 52, height: 52)
-                        .offset(y: hop(t: t, level: level) * 0.5)
-                        .rotationEffect(.degrees(shake(t: t, level: level)), anchor: .bottom)
+                        .frame(width: petArtWidth, height: petArtHeight)
+                        .offset(y: prefs.lively ? hop(t: t, level: level) * 0.5 : 0)
+                        .rotationEffect(.degrees(prefs.lively ? shake(t: t, level: level) : 0), anchor: .bottom)
                         .scaleEffect(mood == .sleepy && !linked ? 0.85 : 1.0, anchor: .bottom)
-                    Text("\(snoozeLeft != nil ? "💤 " : "")\(record.source == "gemini" ? "✦ " : "")\(name) · \(store.label(for: record))")
-                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    Text("\(snoozeLeft != nil ? "💤 " : "")\(record.source == "gemini" ? "✦ " : "")\(prefs.showNames ? store.bird(for: record.id).name + " · " : "")\(store.label(for: record))")
+                        .font(.system(size: prefs.size.font, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .padding(.horizontal, 6).padding(.vertical, 1.5)
-                        .background(Capsule().fill(linked ? Color.accentColor.opacity(0.9) : .black.opacity(0.55)))
-                        .overlay(Capsule().stroke(.white.opacity(linked ? 0.9 : 0), lineWidth: 1))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(mood == .done ? doneGreen : linked ? Color.accentColor.opacity(0.9) : .black.opacity(0.55)))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(linked ? 0.9 : 0), lineWidth: 1))
                         .frame(maxWidth: petColumnWidth - 6)
                 }
                 .frame(width: petColumnWidth)
-                .opacity(mood == .sleepy && !linked ? 0.75 : 1)
+                .opacity(mood == .sleepy && !linked && !hovered ? 0.75 : 1)
                 .contentShape(Rectangle())
                 .onTapGesture { store.focus(record) }
+                .overlay(alignment: .topTrailing) {
+                    if hovered { CloseButton { store.dismiss(record) } }
+                }
                 .contextMenu {
                     Button("Go to agent") { store.focus(record) }
+                    // After the menu has closed, or the window would open behind it.
+                    Button("Rename…") { DispatchQueue.main.async { store.askName(record) } }
                     Button("Mark as seen") { store.acknowledge(record) }
                     if snoozeLeft != nil {
                         Button("Wake up") { store.wake(record) }
@@ -134,7 +178,8 @@ struct PetView: View {
     }
 }
 
-/// One of the G'day Bird pixel birds (BirdSprites.swift), Santa hat in December.
+/// One of the G'day Bird pixel birds (BirdSprites.swift), Santa hat in December,
+/// or a picture from a deck folder (Decks.swift).
 struct BirdPet: View {
     let birdId: String
     let mood: Mood
@@ -153,7 +198,7 @@ struct BirdPet: View {
     }()
 
     var frames: [[String]] {
-        let december = Calendar.current.component(.month, from: Date()) == 12
+        let december = Prefs.shared.santa && Calendar.current.component(.month, from: Date()) == 12
         return (december ? birdSpritesSanta[birdId] : nil) ?? birdSprites[birdId] ?? birdSprites["laughing-kookaburra"]!
     }
 
@@ -167,20 +212,33 @@ struct BirdPet: View {
         }
     }
 
+    /// Green when finished, red when it has needed you for 10 minutes.
+    var glow: Color? {
+        switch mood {
+        case .done: return doneGreen.opacity(0.45)
+        case .needsYou: return level >= 2 ? .red.opacity(0.5) : nil
+        default: return nil
+        }
+    }
+
     var body: some View {
-        ZStack {
-            if level >= 2 && (mood == .needsYou || mood == .done) {
-                Circle()
-                    .stroke(Color.red.opacity(0.5 + 0.5 * abs(sin(t * 4))), lineWidth: 2)
-                    .frame(width: 50, height: 50)
-                    .blur(radius: 0.5)
+        art
+            .shadow(color: glow ?? .black.opacity(0.45), radius: glow == nil ? 1.5 : 3, y: glow == nil ? 1 : 0)
+            .opacity(mood == .sleepy && !linked ? 0.8 : 1)
+            .frame(width: petArtWidth, height: petArtHeight, alignment: .bottom)
+            .overlay(alignment: .topLeading) { badge }
+            .overlay(alignment: .topLeading) { if mood == .working { thinkingDots } }
+            .overlay(alignment: .topLeading) { if mood == .sleepy && !linked { zzz } }
+    }
+
+    @ViewBuilder var art: some View {
+        if let files = Decks.shared.character(birdId)?.frames, !files.isEmpty {
+            if let p = Decks.shared.picture(files[min(frameIndex, files.count - 1)]) {
+                Image(nsImage: p).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                    .frame(width: petArtWidth, height: petArtWidth, alignment: .bottom)
             }
+        } else {
             sprite
-                .shadow(color: .black.opacity(0.45), radius: 1.5, y: 1)
-                .opacity(mood == .sleepy && !linked ? 0.8 : 1)
-            badge.offset(x: 17, y: -18)
-            if mood == .working { thinkingDots.offset(y: -28) }
-            if mood == .sleepy && !linked { zzz.offset(x: 16, y: -16) }
         }
     }
 
@@ -210,7 +268,7 @@ struct BirdPet: View {
                 }
             }
         }
-        .frame(width: 44, height: 44)
+        .frame(width: petArtWidth, height: petArtWidth)
     }
 
     @ViewBuilder var badge: some View {
@@ -257,10 +315,9 @@ struct Bubble: View {
     let t: Double
     var snoozeLeft: Double? = nil
     var state: PetState = .idle
-    var context: String = ""
-    var folder: String = ""
-    var prompt: String? = nil
+    var topic: String = ""
     var actions: BubbleActions? = nil
+    var maxLines = 14
 
     var header: String {
         if snoozeLeft != nil {
@@ -277,6 +334,13 @@ struct Bubble: View {
         case .working: return "Working on"
         case .sleepy: return "Done · seen"
         }
+    }
+
+    var summary: String {
+        // While it works, the message is your own request; skip machine-made ones.
+        if message.hasPrefix("<") { return "" }
+        // Hovering shows the first paragraphs; a bubble that opened by itself stays short.
+        return actions == nil ? Words.short(message) : Words.brief(message)
     }
 
     var waitText: String {
@@ -301,27 +365,19 @@ struct Bubble: View {
                     .font(.system(size: 9, weight: .semibold, design: .rounded))
                     .foregroundStyle(level >= 2 ? Color.red : Color.gray)
             }
-            // What this session is: its title, and the folder if that adds anything.
-            if !context.isEmpty {
-                Text(context == folder || folder.isEmpty ? context : "\(context) · \(folder)")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                    .foregroundStyle(.black.opacity(0.75))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let prompt, !prompt.isEmpty, prompt != message {
-                Text("You: \(prompt)")
-                    .font(.system(size: 10, weight: .regular, design: .rounded))
-                    .italic()
-                    .foregroundStyle(.black.opacity(0.55))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text(message.isEmpty ? (mood == .needsYou ? "Waiting for you" : "Finished") : TextUtil.clean(message))
-                .font(.system(size: 11, weight: .medium, design: .rounded))
+            // What it's about, then the latest in one short sentence.
+            Text(topic)
+                .font(.system(size: 12, weight: .bold, design: .rounded))
                 .foregroundStyle(.black.opacity(0.85))
-                .lineLimit(10)
+                .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+            if !summary.isEmpty, summary != topic {
+                Text(summary)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(.black.opacity(0.65))
+                    .lineLimit(actions == nil ? min(3, maxLines) : maxLines)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let actions { actions.padding(.top, 3) }
         }
         .padding(8)
@@ -333,7 +389,7 @@ struct Bubble: View {
         )
         .overlay(BubbleShape().stroke(level >= 2 ? Color.red.opacity(0.8) : .black.opacity(0.15),
                                       lineWidth: level >= 2 ? 2 : 1))
-        .scaleEffect(level >= 1 ? 1 + 0.02 * sin(t * 6) : 1, anchor: .bottomTrailing)
+        .scaleEffect(Prefs.shared.lively && level >= 1 ? 1 + 0.02 * sin(t * 6) : 1, anchor: .bottomTrailing)
         .padding(.trailing, bubbleTail)
         .padding(.bottom, 4)
     }
@@ -352,21 +408,40 @@ struct BubbleShape: Shape {
     }
 }
 
-/// Soft glow under a pet whose session is open on screen: "this is the one you're in".
+/// Ring and soft glow around a pet whose session is open on screen: "this is the one you're in".
 struct LinkHalo: View {
     let t: Double
+    /// Across the ring; wider than the pet, so it goes all the way round.
+    let ring: CGFloat
     var body: some View {
         let pulse = 0.75 + 0.25 * sin(t * 2.2)
         ZStack {
             Circle()
                 .fill(RadialGradient(colors: [Color.accentColor.opacity(0.55 * pulse), .clear],
-                                     center: .center, startRadius: 4, endRadius: 30))
+                                     center: .center, startRadius: 4, endRadius: ring * 0.62))
             Circle()
                 .stroke(Color.accentColor.opacity(0.9), lineWidth: 1.5)
-                .frame(width: 48, height: 48)
+                .frame(width: ring, height: ring)
                 .scaleEffect(0.96 + 0.04 * pulse)
         }
-        .frame(width: 60, height: 60)
+        .frame(width: ring * 1.25, height: ring * 1.25)
+    }
+}
+
+/// The ✕ at a pet's top right while the pointer is on it.
+struct CloseButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(.white)
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(.black.opacity(0.7)))
+                .overlay(Circle().stroke(.white, lineWidth: 1.2))
+                .padding(4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Send this pet away")
     }
 }
 
@@ -386,9 +461,6 @@ struct BubbleActions: View {
                 chip("15m", "moon.zzz") { store.snooze(record, minutes: 15) }
                 chip("1h", nil) { store.snooze(record, minutes: 60) }
             }
-            Spacer(minLength: 0)
-            chip(nil, "xmark", tint: .red) { store.dismiss(record) }
-                .help("Dismiss pet")
         }
     }
 

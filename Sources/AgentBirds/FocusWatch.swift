@@ -13,14 +13,19 @@ enum FocusWatch {
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
+    /// The Claude app's process id while it's in front, else nil.
+    static var claudeInFront: pid_t? {
+        guard permitted, let app = NSWorkspace.shared.frontmostApplication,
+              app.bundleIdentifier == claudeBundle else { return nil }
+        return app.processIdentifier
+    }
+
     static var permitted: Bool { AXIsProcessTrusted() }
 
     /// Titles of the Claude sessions visible in the frontmost Claude window (more than
-    /// one in split view). Empty when Claude isn't in front.
-    static func viewedClaudeTitles() -> [String] {
-        guard permitted, let app = NSWorkspace.shared.frontmostApplication,
-              app.bundleIdentifier == claudeBundle else { return [] }
-        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+    /// one in split view). `pid` is the Claude app's. Safe to call off the main thread.
+    static func viewedClaudeTitles(pid: pid_t) -> [String] {
+        let axApp = AXUIElementCreateApplication(pid)
         var win: CFTypeRef?
         guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &win) == .success,
               let window = win else { return [] }

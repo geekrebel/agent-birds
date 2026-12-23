@@ -47,6 +47,19 @@ enum ClaudeDesktop {
         return nil
     }
 
+    private static var scheduled: [String: Bool] = [:]     // host id -> started by a scheduled task
+
+    /// True for runs a scheduled task started. Those get no pet.
+    static func isScheduled(hostId: String) -> Bool {
+        if let s = scheduled[hostId] { return s }
+        guard let f = file(hostId: hostId),
+              let d = try? Data(contentsOf: f),
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return false }
+        let s = (o["scheduledTaskId"] as? String)?.isEmpty == false || o["cronMade"] as? Bool == true
+        scheduled[hostId] = s
+        return s
+    }
+
     static func title(hostId: String) -> String? {
         guard let f = file(hostId: hostId),
               let d = try? Data(contentsOf: f),

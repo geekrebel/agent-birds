@@ -19,11 +19,22 @@ final class Store: ObservableObject {
     /// Nags (one combined reminder for every waiting pet) start after 10 minutes,
     /// repeat every 3, and stop once a pet has waited 30.
     let nagStart: Double = 600, nagEvery: Double = 180, nagStop: Double = 1800
+    /// Free space above the top pet, for its bubble.
+    @Published var headroom: CGFloat = bubbleOverhang
+    /// Swiped away to the screen edge: only a small tab shows.
+    @Published var tucked = false
     /// Pet under the mouse pointer (set by the window's hover poller).
     @Published var hoveredId: String?
     /// Pets whose session is open on screen right now (Claude desktop app).
     @Published var viewing: Set<String> = []
     private var viewStart: [String: Double] = [:]
+    private var focusTimer: Timer?
+    private let focusQueue = DispatchQueue(label: "com.agentbirds.focus", qos: .userInitiated)
+    private var checkingFocus = false
+    /// A pet you just clicked: highlighted straight away, while Claude is still opening its session.
+    private var opening: (id: String, until: Double)?
+    /// Titles on screen that no pet has, and when they first showed up.
+    private var unknownTitles: (titles: Set<String>, since: Double, tried: Double) = ([], 0, 0)
     /// How long a session must stay on screen before its pet counts as seen.
     let seenAfter: Double = 1
 
@@ -46,7 +57,7 @@ final class Store: ObservableObject {
         }
     }
     /// Pets with no activity for this long disappear on their own…
-    let idleLimit: Double = 8 * 3600
+    var idleLimit: Double { Double(Prefs.shared.idleHours) * 3600 }
     /// …except ones that still want you (unseen "needs you" or "done"): those stay this long.
     let unseenLimit: Double = 24 * 3600
     private var chimed: [String: Double] = [:]
@@ -78,37 +89,92 @@ final class Store: ObservableObject {
 
     func hostId(for r: SessionRecord) -> String? { r.hostSessionId ?? hostIds[r.id] }
 
-    /// The bird for a session: stable, and not shared with another visible pet while
+    /// The character for a session: stable, and not shared with another session while
     /// a free one exists. The twelve core birds are handed out before the spares.
-    func bird(for id: String) -> (id: String, name: String) {
-        if let b = birds[id], let r = birdRoster.first(where: { $0.id == b }) { return r }
-        let used = Set(visible.compactMap { birds[$0.id] })
-        let core = 12, start = stableHash(id) % core
-        let order = (0..<core).map { birdRoster[(start + $0) % core] } + birdRoster.dropFirst(core)
+    /// Each deck keeps its own picks, so switching back gives everyone their old bird.
+    func bird(for id: String) -> Deck.Character {
+        let deck = Decks.shared.current, all = deck.characters
+        func key(_ id: String) -> String { deck.id == Deck.birdsId ? id : "\(deck.id)|\(id)" }
+        if let b = birds[key(id)], let c = all.first(where: { $0.id == b }) { return c }
+        let used = Set(birds.values)   // every session on file, also ones not on screen
+        let core = deck.id == Deck.birdsId ? 12 : all.count, start = stableHash(id) % core
+        let order = (0..<core).map { all[(start + $0) % core] } + all.dropFirst(core)
         let pick = order.first { !used.contains($0.id) } ?? order[0]
-        birds[id] = pick.id
+        birds[key(id)] = pick.id
         return pick
     }
 
-    func name(for id: String) -> String { bird(for: id).name }
+    /// What a session is about, in full: its title, else your last message, else its folder.
+    func topic(for r: SessionRecord) -> String {
+        if let t = titles[r.id] ?? r.title { return t }
+        if let p = r.prompt, !p.hasPrefix("<") { return Words.short(p, max: 60) }
+        return r.project
+    }
 
-    /// The pet's label text: the session title, plus its folder when another
-    /// pet on screen has the same title.
+    /// session id -> the name you gave its pet. Kept when the pet goes, in case the session comes back.
+    @Published private(set) var names: [String: String] = (try? Data(contentsOf: Paths.names))
+        .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] {
+        didSet { if let d = try? JSONEncoder().encode(names) { try? d.write(to: Paths.names, options: .atomic) } }
+    }
+
+    /// Name a pet yourself; an empty name goes back to the automatic one.
+    func rename(_ r: SessionRecord, to name: String) {
+        let clean = TextUtil.clean(name, max: 40)
+        names[r.id] = clean.isEmpty ? nil : clean
+    }
+
+    /// Ask for a new name in a small window.
+    func askName(_ r: SessionRecord) {
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = label(for: r)
+        field.placeholderString = "Automatic name"
+        let alert = NSAlert()
+        alert.messageText = "Rename pet"
+        alert.informativeText = "\(topic(for: r))\n\nLeave it empty for the automatic name."
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.window.level = .modalPanel
+        NSApp.activate(ignoringOtherApps: true)
+        let before = field.stringValue
+        guard alert.runModal() == .alertFirstButtonReturn, field.stringValue != before else { return }
+        rename(r, to: field.stringValue)
+    }
+
+    /// The pet's name: a short phrase for what it's working on. Two pets never share one
+    /// while the later one has another to offer.
     func label(for r: SessionRecord) -> String {
-        let t = titles[r.id] ?? r.title ?? r.project
-        let twins = visible.filter { $0.id != r.id && (titles[$0.id] ?? $0.title ?? $0.project) == t }
-        return twins.isEmpty || t == r.project ? t : "\(r.project) · \(t)"
+        if let mine = names[r.id] { return mine }
+        if r.id.hasPrefix("gemchat-") { return "Gemini" }
+        var taken = Set(names.values)
+        for v in visible where names[v.id] == nil {
+            let options = Words.names(for: topic(for: v))
+            let word = options.first { !taken.contains($0) } ?? options.first ?? v.project
+            if v.id == r.id { return word }
+            taken.insert(word)
+        }
+        return Words.names(for: topic(for: r)).first ?? r.project
     }
 
     private func call(_ r: SessionRecord) {
-        BirdCall.play(bird(for: r.id).id, volume: r.state == .needsInput ? 1 : 0.6)
+        Decks.shared.call(bird(for: r.id).id, volume: r.state == .needsInput ? 1 : 0.6)
+    }
+
+    /// One call from the chosen deck, at the current volume.
+    func sampleCall() {
+        let deck = Decks.shared.current
+        Decks.shared.call(deck.id == Deck.birdsId ? "australian-magpie" : deck.characters[0].id, volume: 1)
     }
 
     func start() {
-        if !FocusWatch.permitted { FocusWatch.requestPermission() }
         reload()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.reload() }
+        }
+        // The highlight follows you quickly, so it has its own faster check.
+        focusTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkFocus() }
         }
     }
 
@@ -190,6 +256,7 @@ final class Store: ObservableObject {
             guard let d = try? Data(contentsOf: url),
                   let r = try? JSONDecoder().decode(SessionRecord.self, from: d) else { continue }
             if now - r.updated > unseenLimit { try? fm.removeItem(at: url); continue }
+            if !Prefs.shared.showScheduled, r.source == "claude", let host = hostId(for: r), ClaudeDesktop.isScheduled(hostId: host) { continue }
             // An ended session's pet goes once you've seen it.
             if r.ended == true, !wantsYou(r) { try? fm.removeItem(at: url); continue }
             all.append(r)
@@ -225,20 +292,27 @@ final class Store: ObservableObject {
         if sorted != visible { visible = sorted }
         refreshTitles(sorted)
 
-        watchFocus(sorted)
         playSounds(all)
-        for id in birds.keys where !ids.contains(id) { birds[id] = nil }
+        for key in birds.keys where !ids.contains(String(key.split(separator: "|").last ?? "")) { birds[key] = nil }
     }
 
     /// The session you're looking at: its pet gets a highlight while it's on screen,
     /// and counts as seen once it has been there for `seenAfter` seconds (a quick
     /// click through doesn't count).
-    private func watchFocus(_ pets: [SessionRecord]) {
-        let onScreen = Set(FocusWatch.viewedClaudeTitles())
+    private func watchFocus(_ onScreen: Set<String>) {
+        let pets = visible, now = Date().timeIntervalSince1970
         var nowViewing: Set<String> = []
         if !onScreen.isEmpty {
             for r in pets where r.appBundle == FocusWatch.claudeBundle {
                 if let t = titles[r.id] ?? r.title, onScreen.contains(t) { nowViewing.insert(r.id) }
+            }
+        }
+        lookUpUnknown(onScreen, pets, now)
+        if let o = opening {
+            if nowViewing.contains(o.id) || now > o.until { opening = nil }
+            else {
+                if viewing != [o.id] { viewing = [o.id] }
+                return
             }
         }
         // Two sessions with the same title can't be told apart from the window:
@@ -252,8 +326,36 @@ final class Store: ObservableObject {
         for id in nowViewing where viewStart[id] == nil { viewStart[id] = now }
         for r in pets where nowViewing.contains(r.id) && !ambiguous.contains(r.id) && now - (viewStart[r.id] ?? now) >= seenAfter && wantsYou(r) {
             acked[r.id] = r.since
+            objectWillChange.send()
         }
         if viewing != nowViewing { viewing = nowViewing }
+    }
+
+    /// Read what's on screen in the background (the Claude app can be slow to answer).
+    private func checkFocus() {
+        guard !checkingFocus else { return }
+        guard let pid = FocusWatch.claudeInFront else { watchFocus([]); return }
+        checkingFocus = true
+        focusQueue.async { [weak self] in
+            let titles = Set(FocusWatch.viewedClaudeTitles(pid: pid))
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.checkingFocus = false
+                self.watchFocus(FocusWatch.claudeInFront == pid ? titles : [])
+            }
+        }
+    }
+
+    /// A title no pet has may be a session that was just named or renamed: read the pets'
+    /// titles again now, and for a few seconds, instead of at the next 20-second refresh.
+    private func lookUpUnknown(_ onScreen: Set<String>, _ pets: [SessionRecord], _ now: Double) {
+        let known = Set(pets.compactMap { titles[$0.id] ?? $0.title })
+        let unknown = onScreen.subtracting(known)
+        if unknown != unknownTitles.titles { unknownTitles = (unknown, now, 0) }
+        guard !unknown.isEmpty, now - unknownTitles.since < 6, now - unknownTitles.tried >= 1.5 else { return }
+        unknownTitles.tried = now
+        for id in hostIds.keys { titleFetched[id] = nil }
+        refreshTitles(pets.filter { hostIds[$0.id] != nil })
     }
 
     /// A pet calls once when it starts wanting you (quieter for "done"). Calls that
@@ -288,6 +390,10 @@ final class Store: ObservableObject {
 
     func focus(_ r: SessionRecord) {
         acked[r.id] = r.since
+        if r.appBundle == FocusWatch.claudeBundle, FocusWatch.permitted {
+            opening = (r.id, Date().timeIntervalSince1970 + 3)
+            viewing = [r.id]
+        }
         let terminals = [
             "iTerm.app": "com.googlecode.iterm2",
             "Apple_Terminal": "com.apple.Terminal",
@@ -335,6 +441,7 @@ final class Store: ObservableObject {
     }
 
     func dismiss(_ r: SessionRecord) {
+        if r.id.hasPrefix(ClaudeChats.prefix) { ClaudeChats.dismiss(r) }
         try? FileManager.default.removeItem(at: Paths.sessions.appendingPathComponent("\(r.id).json"))
         reload()
     }

@@ -18,12 +18,31 @@ enum ClaudeChats {
 
     static func id(for title: String) -> String { prefix + String(stableHash(title)) }
 
-    /// Call often; scans at most every 2 seconds.
+    /// Chats whose pet you clicked away, with the state it had. The pet returns when that changes.
+    private static var dismissed: [String: String] = (try? Data(contentsOf: Paths.dismissed))
+        .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] {
+        didSet { if let d = try? JSONEncoder().encode(dismissed) { try? d.write(to: Paths.dismissed, options: .atomic) } }
+    }
+    static func dismiss(_ r: SessionRecord) { dismissed[r.id] = r.state.rawValue }
+
+    private static var askedPid: pid_t = 0
+
+    /// The Claude app only shows other apps its contents once asked; ask again after it restarts.
+    static func askToExpose(_ app: NSRunningApplication) {
+        guard askedPid != app.processIdentifier else { return }
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        if AXUIElementSetAttributeValue(ax, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success {
+            askedPid = app.processIdentifier
+        }
+    }
+
+    /// Call often; scans at most every 4 seconds.
     static func poll(now: Double) {
-        guard now - lastPoll >= 2, FocusWatch.permitted else { return }
+        guard now - lastPoll >= 4, FocusWatch.permitted else { return }
         lastPoll = now
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: FocusWatch.claudeBundle).first
         else { return }
+        askToExpose(app)
         let (mode, chats, modeHint) = scan(app)
         switch mode {
         case .chat: apply(chats, now: now)
@@ -107,6 +126,14 @@ enum ClaudeChats {
             .compactMap { load(String($0.dropLast(5))) }
     }
 
+    /// Scheduled chats show how often they run in the sidebar ("Weekly Unread response"),
+    /// or say so in their title ("Email drafts (hourly)").
+    static func isScheduled(_ c: Chat) -> Bool {
+        let often = "hourly|daily|weekdays|weekly|monthly|yearly|custom"
+        return c.status.range(of: "^(\(often))\\b", options: [.regularExpression, .caseInsensitive]) != nil
+            || c.title.range(of: "\\((\(often))\\)", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     private static func apply(_ chats: [Chat], now: Double) {
         let first = !firstScanDone
         firstScanDone = true
@@ -115,6 +142,10 @@ enum ClaudeChats {
             let id = id(for: c.title)
             if listed.contains(id) { continue }   // same title twice: first (newest) wins
             listed.insert(id)
+            if !Prefs.shared.showScheduled, isScheduled(c) {
+                if load(id) != nil { try? FileManager.default.removeItem(at: file(id)) }
+                continue
+            }
             let s = c.status.lowercased()
             let state: PetState?
             let message: String
@@ -124,6 +155,10 @@ enum ClaudeChats {
             else if s.contains("unread") { state = .done; message = "Claude replied. You haven't read it yet." }
             else { state = nil; message = "" }
 
+            if let gone = dismissed[id] {
+                if gone == state?.rawValue { continue }
+                dismissed[id] = nil
+            }
             let old = load(id)
             guard let state else {
                 // No status any more: you've read it (or it's an old, quiet chat).
@@ -191,14 +226,17 @@ enum ClaudeChats {
             AXUIElementPerformAction(row, kAXPressAction as CFString)
             return true
         }
-        if clickRow() { return }
-        var done = false
-        if let modeButton = find({ role, label in role == "AXRadioButton" && (label == "Claude" || label.hasPrefix("Claude, ")) }) {
-            AXUIElementPerformAction(modeButton, kAXPressAction as CFString)
+        // The window (or its sidebar, after switching modes) may take a moment to appear:
+        // look right away, then ten times a second until the row is there.
+        var switched = false
+        func attempt(_ left: Int) {
+            if clickRow() || left == 0 { return }
+            if !switched, let mode = find({ role, label in role == "AXRadioButton" && (label == "Claude" || label.hasPrefix("Claude, ")) }) {
+                switched = true
+                AXUIElementPerformAction(mode, kAXPressAction as CFString)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { attempt(left - 1) }
         }
-        // The sidebar takes a moment to draw after switching modes.
-        for delay in [0.4, 0.9, 1.6] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { if !done { done = clickRow() } }
-        }
+        attempt(40)
     }
 }
