@@ -1,6 +1,6 @@
 import AppKit
 
-/// A set of characters to stand in for your agents. The birds are built in; every
+/// A set of characters to stand in for your agents. Birds and critters are built in; every
 /// folder of pictures in ~/.agent-birds/decks is one more deck:
 ///
 ///     decks/Geobesties/Rocky.png      the character, named after the file
@@ -15,16 +15,20 @@ struct Deck: Identifiable, Equatable {
     struct Character: Identifiable, Equatable {
         let id: String
         let name: String
-        var frames: [URL] = []     // empty for the built-in birds
+        var frames: [URL] = []     // empty for the built-in decks
+        var critter: Int? = nil    // index in `Critter.all`
         var call: URL? = nil
     }
 
     static let birds = Deck(id: birdsId, name: "Birds", characters: birdRoster.map { Character(id: $0.id, name: $0.name) })
+    static let critters = Deck(id: "critters", name: "Critters", characters: Critter.all.enumerated().map {
+        Character(id: "critter:\($1.name)", name: $1.name, critter: $0)
+    })
 }
 
 final class Decks: ObservableObject {
     static let shared = Decks()
-    @Published private(set) var all: [Deck] = [.birds]
+    @Published private(set) var all: [Deck] = [.birds, .critters]
     private var byId: [String: Deck.Character] = [:]
     private var pictures: [URL: NSImage] = [:]
     private var sounds: [URL: NSSound] = [:]
@@ -45,7 +49,7 @@ final class Decks: ObservableObject {
                                                     options: .skipsHiddenFiles)) ?? [])
             .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-        all = [.birds] + folders.compactMap { load($0) }
+        all = [.birds, .critters] + folders.compactMap { load($0) }
         byId = Dictionary(all.flatMap(\.characters).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
@@ -76,6 +80,8 @@ final class Decks: ObservableObject {
 
     /// Play a character's call. Pictures without a sound file get a soft pop.
     @MainActor func call(_ id: String, volume: Float) {
+        // Each critter borrows the call of the bird in the same place.
+        if let i = byId[id]?.critter { BirdCall.play(birdRoster[i % birdRoster.count].id, volume: volume); return }
         guard let c = byId[id], !c.frames.isEmpty else { BirdCall.play(id, volume: volume); return }
         let gain = volume * BirdCall.level.gain
         guard gain > 0 else { return }

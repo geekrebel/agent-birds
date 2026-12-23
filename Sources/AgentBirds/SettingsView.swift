@@ -22,8 +22,13 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Section("Look") {
-                Picker("Size", selection: $prefs.size) { ForEach(Prefs.Size.allCases, id: \.self) { Text($0.rawValue) } }
-                    .pickerStyle(.segmented)
+                LabeledContent("Size") {
+                    HStack {
+                        Slider(value: $prefs.scale, in: Prefs.scales)
+                        Text("\(Int((prefs.scale * 100).rounded()))%").monospacedDigit().frame(width: 44, alignment: .trailing)
+                        Button("Reset") { prefs.scale = 1 }.disabled(prefs.scale == 1)
+                    }
+                }
                 Toggle("Hop and bob", isOn: $prefs.lively)
                 Toggle("Show character names", isOn: $prefs.showNames)
                 Toggle("Santa hats on the birds in December", isOn: $prefs.santa)
@@ -63,10 +68,14 @@ struct DeckRow: View {
                 }
                 Spacer()
                 ForEach(deck.characters.prefix(5)) { c in
-                    BirdPet(birdId: c.id, mood: .sleepy, t: 0, level: 0, linked: true)
-                        .frame(width: petArtWidth, height: petArtHeight)
-                        .scaleEffect(34 / petArtWidth)
-                        .frame(width: 34, height: 38)
+                    if let critter = c.critter {
+                        CritterPet(index: critter, mood: .working).frame(width: 34, height: 38)
+                    } else {
+                        BirdPet(birdId: c.id, mood: .sleepy, t: 0, level: 0, linked: true)
+                            .frame(width: petArtWidth, height: petArtHeight)
+                            .scaleEffect(34 / petArtWidth)
+                            .frame(width: 34, height: 38)
+                    }
                 }
             }
             .contentShape(Rectangle())

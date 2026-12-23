@@ -2,17 +2,20 @@ import SwiftUI
 
 /// Pets stand in a column at the right edge of the screen, the lowest one 10% up
 /// from the bottom, until you drag them elsewhere. Each row is a pet with its label; its bubble opens to the left.
-let petColumnWidth: CGFloat = 96
-var petRowHeight: CGFloat { Prefs.shared.size.row }
-var petArtWidth: CGFloat { Prefs.shared.size.art }
-var petArtHeight: CGFloat { petArtWidth + 8 }
+var petScale: CGFloat { CGFloat(Prefs.shared.scale) }
+var petColumnWidth: CGFloat { 96 * petScale }
+var petRowHeight: CGFloat { 84 * petScale }
+var petArtWidth: CGFloat { 44 * petScale }
+var petArtHeight: CGFloat { 52 * petScale }
 let bubbleWidth: CGFloat = 280
 let bubbleGap: CGFloat = 2
 let bubbleMargin: CGFloat = 14        // room left of the bubble for its shadow
 let bubbleTail: CGFloat = 7
-let bubbleOverhang: CGFloat = 190     // a tall bubble grows upward over the pets above
+/// A tall bubble grows upward over the pets above. Small pets leave less room beside them, so it gets more above.
+var bubbleOverhang: CGFloat { max(190, 190 + 84 - petRowHeight) }
+let handleSize: CGFloat = 24          // corner of a pet that resizes them all
 let tabSize = CGSize(width: 26, height: 64)   // what stays when the pets are swiped away
-let panelWidth: CGFloat = bubbleMargin + bubbleWidth + bubbleTail + bubbleGap + petColumnWidth
+var panelWidth: CGFloat { bubbleMargin + bubbleWidth + bubbleTail + bubbleGap + petColumnWidth }
 
 /// Finished and not looked at yet: name tag, glow and badge.
 let doneGreen = Color(red: 0.07, green: 0.60, blue: 0.29)
@@ -108,7 +111,7 @@ struct PetView: View {
                 }
                 // Bottom-aligned with its pet; a long message grows upward past the row.
                 .frame(width: bubbleWidth + bubbleTail, height: petRowHeight, alignment: .bottomTrailing)
-                VStack(spacing: 2) {
+                VStack(spacing: 2 * petScale) {
                     ZStack {
                         // The art stands on the bottom of its frame, so its middle is a little low.
                         if linked { LinkHalo(t: t, ring: petArtWidth * 1.3).offset(y: (petArtHeight - petArtWidth) / 2) }
@@ -119,15 +122,15 @@ struct PetView: View {
                         .rotationEffect(.degrees(prefs.lively ? shake(t: t, level: level) : 0), anchor: .bottom)
                         .scaleEffect(mood == .sleepy && !linked ? 0.85 : 1.0, anchor: .bottom)
                     Text("\(snoozeLeft != nil ? "💤 " : "")\(record.source == "gemini" ? "✦ " : "")\(prefs.showNames ? store.bird(for: record.id).name + " · " : "")\(store.label(for: record))")
-                        .font(.system(size: prefs.size.font, weight: .semibold, design: .rounded))
+                        .font(.system(size: 9 * petScale, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .padding(.horizontal, 7 * petScale).padding(.vertical, 2 * petScale)
                         .background(RoundedRectangle(cornerRadius: 9).fill(mood == .done ? doneGreen : linked ? Color.accentColor.opacity(0.9) : .black.opacity(0.55)))
                         .overlay(RoundedRectangle(cornerRadius: 9).stroke(.white.opacity(linked ? 0.9 : 0), lineWidth: 1))
-                        .frame(maxWidth: petColumnWidth - 6)
+                        .frame(maxWidth: petColumnWidth - 6 * petScale)
                 }
                 .frame(width: petColumnWidth)
                 .opacity(mood == .sleepy && !linked && !hovered ? 0.75 : 1)
@@ -136,6 +139,7 @@ struct PetView: View {
                 .overlay(alignment: .topTrailing) {
                     if hovered { CloseButton { store.dismiss(record) } }
                 }
+                .overlay(alignment: .topLeading) { if hovered { ResizeHandle() } }
                 .contextMenu {
                     Button("Go to agent") { store.focus(record) }
                     // After the menu has closed, or the window would open behind it.
@@ -179,7 +183,7 @@ struct PetView: View {
 }
 
 /// One of the G'day Bird pixel birds (BirdSprites.swift), Santa hat in December,
-/// or a picture from a deck folder (Decks.swift).
+/// a round critter (Critters.swift), or a picture from a deck folder (Decks.swift).
 struct BirdPet: View {
     let birdId: String
     let mood: Mood
@@ -226,13 +230,17 @@ struct BirdPet: View {
             .shadow(color: glow ?? .black.opacity(0.45), radius: glow == nil ? 1.5 : 3, y: glow == nil ? 1 : 0)
             .opacity(mood == .sleepy && !linked ? 0.8 : 1)
             .frame(width: petArtWidth, height: petArtHeight, alignment: .bottom)
-            .overlay(alignment: .topLeading) { badge }
-            .overlay(alignment: .topLeading) { if mood == .working { thinkingDots } }
-            .overlay(alignment: .topLeading) { if mood == .sleepy && !linked { zzz } }
+            .overlay(alignment: .topLeading) { badge.scaleEffect(petScale, anchor: .topLeading) }
+            .overlay(alignment: .topLeading) { if mood == .working { thinkingDots.scaleEffect(petScale, anchor: .topLeading) } }
+            .overlay(alignment: .topLeading) { if mood == .sleepy && !linked { zzz.scaleEffect(petScale, anchor: .topLeading) } }
     }
 
     @ViewBuilder var art: some View {
-        if let files = Decks.shared.character(birdId)?.frames, !files.isEmpty {
+        let character = Decks.shared.character(birdId)
+        if let critter = character?.critter {
+            CritterPet(index: critter, mood: mood)
+                .frame(width: petArtWidth, height: petArtHeight, alignment: .bottom)
+        } else if let files = character?.frames, !files.isEmpty {
             if let p = Decks.shared.picture(files[min(frameIndex, files.count - 1)]) {
                 Image(nsImage: p).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                     .frame(width: petArtWidth, height: petArtWidth, alignment: .bottom)
@@ -442,6 +450,19 @@ struct CloseButton: View {
         }
         .buttonStyle(.plain)
         .help("Send this pet away")
+    }
+}
+
+/// Drag it to resize every pet. PetPanel does the dragging; this only shows where.
+struct ResizeHandle: View {
+    var body: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white)
+            .frame(width: 18, height: 18)
+            .background(Circle().fill(.black.opacity(0.7)))
+            .overlay(Circle().stroke(.white, lineWidth: 1.2))
+            .frame(width: handleSize, height: handleSize)
+            .contentShape(Rectangle())
+            .help("Drag to resize the pets")
     }
 }
 

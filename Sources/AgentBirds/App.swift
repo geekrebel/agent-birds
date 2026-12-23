@@ -30,7 +30,8 @@ final class PetPanel: NSPanel {
             if !dragging {
                 if hypot(moved.width, moved.height) < 5 { return }   // a slightly shaky click
                 dragging = true
-                onDragStart?()
+                resizing = onHandle?(from) ?? false
+                if resizing { onResizeStart?() } else { onDragStart?() }
                 // Let go outside the window, so the press doesn't count as a click on a pet.
                 for type in [NSEvent.EventType.leftMouseDragged, .leftMouseUp] {
                     if let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: -9999, y: -9999), modifierFlags: [],
@@ -38,7 +39,7 @@ final class PetPanel: NSPanel {
                                                   eventNumber: event.eventNumber, clickCount: 1, pressure: 0) { super.sendEvent(e) }
                 }
             }
-            onDrag?(moved)
+            if resizing { onResize?(moved) } else { onDrag?(moved) }
             return
         case .leftMouseUp:
             pressedAt = nil
@@ -52,6 +53,11 @@ final class PetPanel: NSPanel {
     var onDragStart: (() -> Void)?
     var onDrag: ((CGSize) -> Void)?
     var onDragEnd: (() -> Void)?
+    /// A drag that starts on the resize handle changes the size instead.
+    var onHandle: ((NSPoint) -> Bool)?
+    var onResizeStart: (() -> Void)?
+    var onResize: ((CGSize) -> Void)?
+    private var resizing = false
     var pointer: () -> NSPoint = { NSEvent.mouseLocation }
     private var pressedAt: NSPoint?
     private(set) var dragging = false
@@ -85,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// How far you dragged the pets from their usual place; kept over restarts.
     var moved = CGSize(width: UserDefaults.standard.double(forKey: "movedX"), height: UserDefaults.standard.double(forKey: "movedY"))
     var movedBefore = CGSize.zero
+    var scaleBefore = 1.0
     var hidden = false
     var permitted: Bool?
     var videoTimer: Timer?
@@ -123,6 +130,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.moved = CGSize(width: self.movedBefore.width + d.width, height: self.movedBefore.height + d.height)
             self.panel.setFrameOrigin(self.place(self.panel.frame.height, screen))
         }
+        panel.onHandle = { [weak self] in self?.isOnHandle($0) ?? false }
+        panel.onResizeStart = { [weak self] in self?.scaleBefore = Prefs.shared.scale }
+        panel.onResize = { [weak self] in self?.resize($0) }
         panel.onDragEnd = { [weak self] in self?.saveMoved() }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -144,7 +154,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         Prefs.shared.objectWillChange.sink { [weak self] _ in
             // After the new value is in place.
-            DispatchQueue.main.async { self?.store.reload(); self?.layout() }
+            DispatchQueue.main.async {
+                guard let self, !self.panel.dragging else { return }   // `resize` does its own layout
+                self.store.reload()
+                self.layout()
+            }
         }.store(in: &bag)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(openSettings), name: .openAgentBirdsSettings, object: nil)
         store.$snoozes.sink { [weak self] _ in
@@ -184,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func layout() {
+    func layout(menu: Bool = true) {
         // Column on the right edge; the lowest pet sits 10% of the screen up from the bottom.
         if let screen = NSScreen.main {
             let vf = screen.visibleFrame
@@ -194,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let n = min(store.visible.count, store.maxVisible)
         let count = store.attentionCount
         statusItem.button?.title = count > 0 ? "🐦 \(count)" : "🐦"
-        rebuildMenu()
+        if menu { rebuildMenu() }
         guard n > 0, !hidden, !store.muted, let screen = NSScreen.main else { panel.orderOut(nil); return }
         let vf = screen.visibleFrame
         if store.tucked {
@@ -230,6 +244,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(moved.height, forKey: "movedY")
         layout()
     }
+
+    /// The top left corner of any pet's spot.
+    func isOnHandle(_ p: NSPoint) -> Bool {
+        let f = panel.frame, row = petRowHeight
+        guard !store.tucked, f.contains(p) else { return false }
+        let fromBottom = floor((p.y - f.minY) / row)
+        guard Int(fromBottom) < min(store.visible.count, store.maxVisible) else { return false }
+        let left = f.maxX - petColumnWidth, top = f.minY + (fromBottom + 1) * row
+        return p.x >= left && p.x <= left + handleSize && p.y >= top - handleSize
+    }
+
+    /// Away from the corner they stand in (up and left) is bigger, toward it is smaller.
+    func resize(_ d: CGSize) {
+        let s = scaleBefore + Double(d.height - d.width) / 2 / 96
+        Prefs.shared.scale = min(max(s, Prefs.scales.lowerBound), Prefs.scales.upperBound)
+        layout(menu: false)
+    }
+
+    @objc func normalSize() { Prefs.shared.scale = 1 }
 
     @objc func moveHome() { moved = .zero; saveMoved() }
 
@@ -272,6 +305,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let back = NSMenuItem(title: "Move pets back to the corner", action: #selector(moveHome), keyEquivalent: "")
             back.target = self
             menu.addItem(back)
+        }
+        if Prefs.shared.scale != 1 {
+            let normal = NSMenuItem(title: "Normal pet size", action: #selector(normalSize), keyEquivalent: "")
+            normal.target = self
+            menu.addItem(normal)
         }
         if let until = store.allSnoozedUntil {
             let f = DateFormatter(); f.timeStyle = .short; f.dateStyle = .none
