@@ -38,15 +38,19 @@ struct Critter {
                 "<circle cx=\"\(x)\" cy=\"74\" r=\"\(r)\" fill=\"\(ink)\"/><circle cx=\"\(x + 2)\" cy=\"\(74 - r * 0.35)\" r=\"\(r * 0.35)\" fill=\"#fff\"/>"
             }.joined()
         }
+        let closed = "<path d=\"M37 74Q44 81 51 74M69 74Q76 81 83 74\" \(line)/>"
         switch mood {
         case .working:
             return eyes(6) + "<path d=\"M54 90Q60 95 66 90\" \(line)/>"
-        case .needsYou:
-            return eyes(8.5) + "<path d=\"M36 59L48 56M84 59L72 56\" \(line)/><ellipse cx=\"60\" cy=\"94\" rx=\"5\" ry=\"6.5\" fill=\"\(ink)\"/>"
         case .done:
-            return "<path d=\"M37 76Q44 66 51 76M69 76Q76 66 83 76\" \(line)/><path d=\"M50 88H70Q69 102 60 102Q51 102 50 88Z\" fill=\"\(ink)\"/><ellipse cx=\"60\" cy=\"98\" rx=\"5\" ry=\"3\" fill=\"#FF7F8E\"/>"
+            // Excited: wide sparkling eyes and a big open smile.
+            let sparkle = [44.0, 76.0].map { x in "<circle cx=\"\(x - 3)\" cy=\"77\" r=\"1.8\" fill=\"#fff\"/>" }.joined()
+            return eyes(9) + sparkle + "<path d=\"M35 60Q42 53 49 58M71 58Q78 53 85 60\" \(line)/><path d=\"M47 88H73Q72 106 60 106Q48 106 47 88Z\" fill=\"\(ink)\"/><ellipse cx=\"60\" cy=\"101\" rx=\"7\" ry=\"4\" fill=\"#FF7F8E\"/>"
+        case .needsYou:
+            // Dozed off waiting for you; the orange badge and bubble say so.
+            return "\(closed)<ellipse cx=\"60\" cy=\"93\" rx=\"4\" ry=\"4.5\" fill=\"\(ink)\"/>"
         case .sleepy:
-            return "<path d=\"M38 74Q44 80 50 74M70 74Q76 80 82 74\" \(line)/><path d=\"M57 91H63\" \(line)/>"
+            return "\(closed)<path d=\"M57 91H63\" \(line)/>"
         }
     }
 

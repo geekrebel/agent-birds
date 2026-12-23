@@ -24,7 +24,7 @@ The label is a short phrase taken from the session title (picked on your Mac, no
 
 ## The pets
 
-Pets come in two looks, switched under 🐦 › Look. **Critters** (default) are 18 round characters drawn for this app in `Sources/AgentBirds/Critters.swift`: Bear, Bunny, Cat, Fox, Chick, Koala, Hedgehog, Pig, Turtle, Bee, Ghost, Cactus, Mushroom, Strawberry, Robot, Cloud, Avocado and Mouse. Their faces show the state: open eyes working, surprised needs you, big smile done, eyes closed seen. Each critter goes with one of the birds below and uses its call.
+Pets come in two looks, switched under 🐦 › Look. **Critters** (default) are 18 round characters drawn for this app in `Sources/AgentBirds/Critters.swift`: Bear, Bunny, Cat, Fox, Chick, Koala, Hedgehog, Pig, Turtle, Bee, Ghost, Cactus, Mushroom, Strawberry, Robot, Cloud, Avocado and Mouse. Their faces show the state: open eyes while working, wide sparkling eyes and a big smile when done, closed eyes while waiting on you (with the orange `!` if it asked something). Each critter goes with one of the birds below and uses its call.
 
 With **Pixel birds**, every pet is an Australian bird, drawn with the pixel sprites from the G'day Bird app (two frames each, Santa hats through December). The twelve core birds are handed out first: Kookaburra, Magpie, Cockatoo, Galah, Lorikeet, Lyrebird, Willie (wagtail), Fairy-wren, Frogmouth, Ibis, Swan and Rosella. With more than twelve pets the spares join: Miner, Plover (masked lapwing), Pigeon, Butcherbird, Kingfisher and Eastie (eastern rosella). Two pets on screen never share a bird while a free one is left, and each session keeps its bird (saved in `~/.agent-birds/birds.json`).
 
