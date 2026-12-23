@@ -9,7 +9,7 @@ Floating desktop pets, one per Claude Code or Gemini desktop app agent session, 
 - The same plugin also covers the Antigravity app, which reads the same `~/.gemini/config` folder.
 - Ordinary Gemini desktop app chats don't run hooks. The overlay reads the app's local chat cache read-only (`~/Library/Caches/com.google.GeminiMacOS/Gemini/user1/ChatInfo2.store`) and shows a ✦ "Done" pet when Gemini replies. If the Gemini app is already in front, the pet is marked seen automatically.
 - The hook writes one small JSON file per session to `~/.agent-birds/sessions/`.
-- The overlay app reads that folder every second and draws the pets in a column at the right edge of the screen that was active when it started, the lowest one 10% of the screen height up from the bottom, until you drag them elsewhere. Bubbles open to the left of their pet.
+- The overlay app reads that folder every second and draws the pets in a column at the right edge of your main screen (the one with the menu bar), the lowest one 10% of the screen height up from the bottom, until you drag them elsewhere. They stay on that screen whichever one you work on. Bubbles open to the left of their pet.
 
 | Pet | Meaning |
 | --- | --- |
@@ -60,7 +60,7 @@ Calls are deliberately soft: high notes are pulled down, harsh overtones are fil
 
 A bubble shows the session's title and the agent's latest reply or question. **Hover** a pet to read the first paragraphs, with buttons: Open, Seen, snooze 15m or 1h (Wake when snoozed). The ✕ at the pet's top right sends it away until something new happens.
 
-**Click** a pet to bring its app to the front and mark it seen. **Right-click** for: rename, mark seen, snooze, dismiss. **Drag** a pet to move them all (🐦 › Move pets back to the corner undoes it). Drag the handle at the top left of a hovered pet to resize them all, from half size to 1.4×; bubbles keep their size. **Swipe right** with two fingers to tuck them into a tab at the screen edge; click the tab or swipe left to bring them back. The tab is green when something finished and orange when something needs you. The 🐦 menu-bar icon shows how many need you, and has Settings, Hide and Quit.
+**Click** a pet to bring its app to the front and mark it seen. **Right-click** for: rename, mark seen, snooze, dismiss. **Drag** a pet to move them all, onto another screen too; if that screen is unplugged they wait on the main one and go back when it returns (🐦 › Move pets back to the corner undoes it). Drag the handle at the top left of a hovered pet to resize them all, from half size to 1.4×; bubbles keep their size. **Swipe right** with two fingers to tuck them into a tab at the screen edge; click the tab or swipe left to bring them back. The tab is green when something finished and orange when something needs you. The 🐦 menu-bar icon shows how many need you, and has Settings, Hide and Quit.
 
 ## Commands
 
