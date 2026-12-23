@@ -5,16 +5,13 @@ final class Prefs: ObservableObject {
     static let shared = Prefs()
     private let d = UserDefaults(suiteName: "com.agentbirds") ?? .standard
 
-    enum Size: String, CaseIterable {
-        case small = "Small", medium = "Medium", large = "Large"
-        var art: CGFloat { [.small: 44, .medium: 52, .large: 60][self]! }
-        var row: CGFloat { [.small: 84, .medium: 95, .large: 106][self]! }
-        var font: CGFloat { [.small: 9, .medium: 10, .large: 11][self]! }
-    }
+    /// From half size to 1.4 times the normal one.
+    static let scales: ClosedRange<Double> = 0.5...1.4
 
     /// `Deck.id` of the characters on screen.
     @Published var deck: String { didSet { d.set(deck, forKey: "deck") } }
-    @Published var size: Size { didSet { d.set(size.rawValue, forKey: "size") } }
+    /// Size of the pets, 1 = normal. Bubbles keep their size so they stay readable.
+    @Published var scale: Double { didSet { d.set(scale, forKey: "scale") } }
     /// Hopping, bobbing and shaking. Off: they stand still.
     @Published var lively: Bool { didSet { d.set(lively, forKey: "lively") } }
     /// "Galah · Meta ads" instead of "Meta ads".
@@ -30,7 +27,8 @@ final class Prefs: ObservableObject {
         d.register(defaults: ["deck": Deck.birdsId, "lively": true, "showNames": true, "santa": true,
                               "showScheduled": true, "idleHours": 8])
         deck = d.string(forKey: "deck") ?? Deck.birdsId
-        size = Size(rawValue: d.string(forKey: "size") ?? "") ?? .small
+        let s = d.double(forKey: "scale")
+        scale = s == 0 ? 1 : min(max(s, Self.scales.lowerBound), Self.scales.upperBound)
         lively = d.bool(forKey: "lively")
         showNames = d.bool(forKey: "showNames")
         santa = d.bool(forKey: "santa")

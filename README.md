@@ -9,7 +9,7 @@ Floating desktop pets, one per Claude Code or Gemini desktop app agent session, 
 - The same plugin also covers the Antigravity app, which reads the same `~/.gemini/config` folder.
 - Ordinary Gemini desktop app chats don't run hooks. The overlay reads the app's local chat cache read-only (`~/Library/Caches/com.google.GeminiMacOS/Gemini/user1/ChatInfo2.store`) and shows a ✦ "Done" pet when Gemini replies. If the Gemini app is already in front, the pet is marked seen automatically.
 - The hook writes one small JSON file per session to `~/.agent-birds/sessions/`.
-- The overlay app reads that folder every second and draws the pets in a column at the right edge of the screen that was active when it started, the lowest one 10% of the screen height up from the bottom, until you drag them elsewhere. Bubbles open to the left of their pet.
+- The overlay app reads that folder every second and draws the pets in a column at the right edge of your main screen (the one with the menu bar), the lowest one 10% of the screen height up from the bottom, until you drag them elsewhere. They stay on that screen whichever one you work on. Bubbles open to the left of their pet.
 
 | Pet | Meaning |
 | --- | --- |
@@ -26,7 +26,7 @@ The label is a short phrase taken from the session title (picked on your Mac, no
 
 🐦 › Settings… (or `agentbirds settings`) has the deck, size, movement, character names, Santa hats, volume, scheduled runs, and how long quiet pets stay.
 
-A deck is a set of characters. Birds are built in. To add your own, put a folder of pictures in `~/.agent-birds/decks`; the folder name is the deck's name and each picture is a character:
+A deck is a set of characters. **Birds** (the default) and **Critters** are built in. To add your own, put a folder of pictures in `~/.agent-birds/decks`; the folder name is the deck's name and each picture is a character:
 
 ```
 ~/.agent-birds/decks/My Deck/Rocky.png     the character
@@ -42,6 +42,10 @@ Every pet is an Australian bird, drawn with the pixel sprites from the G'day Bir
 
 To refresh the sprites after changing them in G'day Bird, run `python3 tools/import_birds.py` (it reads `~/code/gdaybird`) and rebuild.
 
+## The critters
+
+18 round characters drawn for this app in `Sources/AgentBirds/Critters.swift`: Bear, Bunny, Cat, Fox, Chick, Koala, Hedgehog, Pig, Turtle, Bee, Ghost, Cactus, Mushroom, Strawberry, Robot, Cloud, Avocado and Mouse. Their faces show the state: open eyes while working, wide sparkling eyes and a big smile when done, closed eyes while waiting on you (with the orange `!`). Each one uses the call of one of the birds.
+
 ## Sounds
 
 Each bird has its own synthesised call (no audio files): the kookaburra laughs, the magpie warbles, the cockatoo screeches, the frogmouth oom-oom-ooms, the lyrebird does impressions, and so on. Hear them all with `~/.agent-birds/bin/agentbirds calls`, or one with `agentbirds calls galah`.
@@ -56,7 +60,7 @@ Calls are deliberately soft: high notes are pulled down, harsh overtones are fil
 
 A bubble shows the session's title and the agent's latest reply or question. **Hover** a pet to read the first paragraphs, with buttons: Open, Seen, snooze 15m or 1h (Wake when snoozed). The ✕ at the pet's top right sends it away until something new happens.
 
-**Click** a pet to bring its app to the front and mark it seen. **Right-click** for: rename, mark seen, snooze, dismiss. **Drag** a pet to move them all (🐦 › Move pets back to the corner undoes it). **Swipe right** with two fingers to tuck them into a tab at the screen edge; click the tab or swipe left to bring them back. The tab is green when something finished and orange when something needs you. The 🐦 menu-bar icon shows how many need you, and has Settings, Hide and Quit.
+**Click** a pet to bring its app to the front and mark it seen. **Right-click** for: rename, mark seen, snooze, dismiss. **Drag** a pet to move them all, onto another screen too; if that screen is unplugged they wait on the main one and go back when it returns (🐦 › Move pets back to the corner undoes it). Drag the handle at the top left of a hovered pet to resize them all, from half size to 1.4×; bubbles keep their size. **Swipe right** with two fingers to tuck them into a tab at the screen edge; click the tab or swipe left to bring them back. The tab is green when something finished and orange when something needs you. The 🐦 menu-bar icon shows how many need you, and has Settings, Hide and Quit.
 
 ## Commands
 
