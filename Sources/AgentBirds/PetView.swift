@@ -110,7 +110,8 @@ struct PetView: View {
                 .frame(width: bubbleWidth + bubbleTail, height: petRowHeight, alignment: .bottomTrailing)
                 VStack(spacing: 2) {
                     ZStack {
-                        if linked { LinkHalo(t: t).scaleEffect(petArtWidth / 60) }
+                        // The art stands on the bottom of its frame, so its middle is a little low.
+                        if linked { LinkHalo(t: t, ring: petArtWidth * 1.3).offset(y: (petArtHeight - petArtWidth) / 2) }
                         BirdPet(birdId: store.bird(for: record.id).id, mood: mood, t: t + Double(seed % 100), level: level, linked: linked)
                     }
                         .frame(width: petArtWidth, height: petArtHeight)
@@ -407,21 +408,23 @@ struct BubbleShape: Shape {
     }
 }
 
-/// Soft glow under a pet whose session is open on screen: "this is the one you're in".
+/// Ring and soft glow around a pet whose session is open on screen: "this is the one you're in".
 struct LinkHalo: View {
     let t: Double
+    /// Across the ring; wider than the pet, so it goes all the way round.
+    let ring: CGFloat
     var body: some View {
         let pulse = 0.75 + 0.25 * sin(t * 2.2)
         ZStack {
             Circle()
                 .fill(RadialGradient(colors: [Color.accentColor.opacity(0.55 * pulse), .clear],
-                                     center: .center, startRadius: 4, endRadius: 30))
+                                     center: .center, startRadius: 4, endRadius: ring * 0.62))
             Circle()
                 .stroke(Color.accentColor.opacity(0.9), lineWidth: 1.5)
-                .frame(width: 48, height: 48)
+                .frame(width: ring, height: ring)
                 .scaleEffect(0.96 + 0.04 * pulse)
         }
-        .frame(width: 60, height: 60)
+        .frame(width: ring * 1.25, height: ring * 1.25)
     }
 }
 

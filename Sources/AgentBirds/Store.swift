@@ -28,6 +28,13 @@ final class Store: ObservableObject {
     /// Pets whose session is open on screen right now (Claude desktop app).
     @Published var viewing: Set<String> = []
     private var viewStart: [String: Double] = [:]
+    private var focusTimer: Timer?
+    private let focusQueue = DispatchQueue(label: "com.agentbirds.focus", qos: .userInitiated)
+    private var checkingFocus = false
+    /// A pet you just clicked: highlighted straight away, while Claude is still opening its session.
+    private var opening: (id: String, until: Double)?
+    /// Titles on screen that no pet has, and when they first showed up.
+    private var unknownTitles: (titles: Set<String>, since: Double, tried: Double) = ([], 0, 0)
     /// How long a session must stay on screen before its pet counts as seen.
     let seenAfter: Double = 1
 
@@ -165,6 +172,10 @@ final class Store: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.reload() }
         }
+        // The highlight follows you quickly, so it has its own faster check.
+        focusTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkFocus() }
+        }
     }
 
     private func wantsYou(_ r: SessionRecord) -> Bool {
@@ -281,7 +292,6 @@ final class Store: ObservableObject {
         if sorted != visible { visible = sorted }
         refreshTitles(sorted)
 
-        watchFocus(sorted)
         playSounds(all)
         for key in birds.keys where !ids.contains(String(key.split(separator: "|").last ?? "")) { birds[key] = nil }
     }
@@ -289,12 +299,20 @@ final class Store: ObservableObject {
     /// The session you're looking at: its pet gets a highlight while it's on screen,
     /// and counts as seen once it has been there for `seenAfter` seconds (a quick
     /// click through doesn't count).
-    private func watchFocus(_ pets: [SessionRecord]) {
-        let onScreen = Set(FocusWatch.viewedClaudeTitles())
+    private func watchFocus(_ onScreen: Set<String>) {
+        let pets = visible, now = Date().timeIntervalSince1970
         var nowViewing: Set<String> = []
         if !onScreen.isEmpty {
             for r in pets where r.appBundle == FocusWatch.claudeBundle {
                 if let t = titles[r.id] ?? r.title, onScreen.contains(t) { nowViewing.insert(r.id) }
+            }
+        }
+        lookUpUnknown(onScreen, pets, now)
+        if let o = opening {
+            if nowViewing.contains(o.id) || now > o.until { opening = nil }
+            else {
+                if viewing != [o.id] { viewing = [o.id] }
+                return
             }
         }
         // Two sessions with the same title can't be told apart from the window:
@@ -308,8 +326,36 @@ final class Store: ObservableObject {
         for id in nowViewing where viewStart[id] == nil { viewStart[id] = now }
         for r in pets where nowViewing.contains(r.id) && !ambiguous.contains(r.id) && now - (viewStart[r.id] ?? now) >= seenAfter && wantsYou(r) {
             acked[r.id] = r.since
+            objectWillChange.send()
         }
         if viewing != nowViewing { viewing = nowViewing }
+    }
+
+    /// Read what's on screen in the background (the Claude app can be slow to answer).
+    private func checkFocus() {
+        guard !checkingFocus else { return }
+        guard let pid = FocusWatch.claudeInFront else { watchFocus([]); return }
+        checkingFocus = true
+        focusQueue.async { [weak self] in
+            let titles = Set(FocusWatch.viewedClaudeTitles(pid: pid))
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.checkingFocus = false
+                self.watchFocus(FocusWatch.claudeInFront == pid ? titles : [])
+            }
+        }
+    }
+
+    /// A title no pet has may be a session that was just named or renamed: read the pets'
+    /// titles again now, and for a few seconds, instead of at the next 20-second refresh.
+    private func lookUpUnknown(_ onScreen: Set<String>, _ pets: [SessionRecord], _ now: Double) {
+        let known = Set(pets.compactMap { titles[$0.id] ?? $0.title })
+        let unknown = onScreen.subtracting(known)
+        if unknown != unknownTitles.titles { unknownTitles = (unknown, now, 0) }
+        guard !unknown.isEmpty, now - unknownTitles.since < 6, now - unknownTitles.tried >= 1.5 else { return }
+        unknownTitles.tried = now
+        for id in hostIds.keys { titleFetched[id] = nil }
+        refreshTitles(pets.filter { hostIds[$0.id] != nil })
     }
 
     /// A pet calls once when it starts wanting you (quieter for "done"). Calls that
@@ -344,6 +390,10 @@ final class Store: ObservableObject {
 
     func focus(_ r: SessionRecord) {
         acked[r.id] = r.since
+        if r.appBundle == FocusWatch.claudeBundle, FocusWatch.permitted {
+            opening = (r.id, Date().timeIntervalSince1970 + 3)
+            viewing = [r.id]
+        }
         let terminals = [
             "iTerm.app": "com.googlecode.iterm2",
             "Apple_Terminal": "com.apple.Terminal",
