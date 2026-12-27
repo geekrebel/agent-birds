@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Pets stand in a column at the right edge of the screen, the lowest one 10% up
-/// from the bottom, until you drag them elsewhere. Each row is a pet with its label; its bubble opens to the left.
+/// from the bottom, until you drag them elsewhere. Each row is a pet with its label; its bubble opens to the left,
+/// or to the right when they stand near the left edge.
 var petScale: CGFloat { CGFloat(Prefs.shared.scale) }
 var petColumnWidth: CGFloat { 96 * petScale }
 var petRowHeight: CGFloat { 84 * petScale }
@@ -35,11 +36,11 @@ struct PetsView: View {
                 let above = CGFloat(shown.firstIndex { $0.id == r.id } ?? 0)
                 PetView(record: r, attention: store.needsAttention(r), store: store,
                         bubbleRoom: store.headroom + (above + 1) * petRowHeight)
-                    .frame(width: panelWidth, height: petRowHeight, alignment: .trailing)
+                    .frame(width: panelWidth, height: petRowHeight, alignment: store.flipped ? .leading : .trailing)
                     .zIndex(store.hoveredId == r.id ? 2 : (store.needsAttention(r) ? 1 : 0))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: store.flipped ? .bottomLeading : .bottomTrailing)
     }
 }
 
@@ -96,21 +97,23 @@ struct PetView: View {
             // Needs-you bubbles always show; everything else only on mouseover.
             let showBubble = (attention && mood == .needsYou) || hovered
 
-            HStack(alignment: .bottom, spacing: bubbleGap) {
-                ZStack(alignment: .bottomTrailing) {
+            let flipped = store.flipped
+            let bubble =
+                ZStack(alignment: flipped ? .bottomLeading : .bottomTrailing) {
                     if showBubble {
-                        Bubble(mood: mood, message: record.message, wait: wait, level: level, t: t,
+                        Bubble(flipped: flipped, mood: mood, message: record.message, wait: wait, level: level, t: t,
                                snoozeLeft: snoozeLeft, state: record.state,
                                topic: store.topic(for: record),
                                actions: hovered ? BubbleActions(record: record, store: store, snoozed: snoozeLeft != nil) : nil,
                                maxLines: min(14, max(2, Int((bubbleRoom - 100) / 14))))
                             .fixedSize(horizontal: false, vertical: true)
-                            .transition(.scale(scale: 0.5, anchor: .bottomTrailing).combined(with: .opacity))
+                            .transition(.scale(scale: 0.5, anchor: flipped ? .bottomLeading : .bottomTrailing).combined(with: .opacity))
                             .onTapGesture { store.focus(record) }
                     }
                 }
                 // Bottom-aligned with its pet; a long message grows upward past the row.
-                .frame(width: bubbleWidth + bubbleTail, height: petRowHeight, alignment: .bottomTrailing)
+                .frame(width: bubbleWidth + bubbleTail, height: petRowHeight, alignment: flipped ? .bottomLeading : .bottomTrailing)
+            let pet =
                 VStack(spacing: 2 * petScale) {
                     ZStack {
                         // The art stands on the bottom of its frame, so its middle is a little low.
@@ -136,10 +139,10 @@ struct PetView: View {
                 .opacity(mood == .sleepy && !linked && !hovered ? 0.75 : 1)
                 .contentShape(Rectangle())
                 .onTapGesture { store.focus(record) }
-                .overlay(alignment: .topTrailing) {
+                .overlay(alignment: flipped ? .topLeading : .topTrailing) {
                     if hovered { CloseButton { store.dismiss(record) } }
                 }
-                .overlay(alignment: .topLeading) { if hovered { ResizeHandle() } }
+                .overlay(alignment: flipped ? .topTrailing : .topLeading) { if hovered { ResizeHandle(flipped: flipped) } }
                 .contextMenu {
                     Button("Go to agent") { store.focus(record) }
                     // After the menu has closed, or the window would open behind it.
@@ -158,6 +161,8 @@ struct PetView: View {
                     Divider()
                     Button("Dismiss pet") { store.dismiss(record) }
                 }
+            HStack(alignment: .bottom, spacing: bubbleGap) {
+                if flipped { pet; bubble } else { bubble; pet }
             }
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: showBubble)
         }
@@ -316,6 +321,8 @@ struct BirdPet: View {
 
 
 struct Bubble: View {
+    /// Opens to the right of its pet.
+    var flipped = false
     let mood: Mood
     let message: String
     let wait: Double
@@ -391,26 +398,28 @@ struct Bubble: View {
         .padding(8)
         .frame(width: bubbleWidth, alignment: .leading)
         .background(
-            BubbleShape()
+            BubbleShape(flipped: flipped)
                 .fill(.white)
                 .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
         )
-        .overlay(BubbleShape().stroke(level >= 2 ? Color.red.opacity(0.8) : .black.opacity(0.15),
+        .overlay(BubbleShape(flipped: flipped).stroke(level >= 2 ? Color.red.opacity(0.8) : .black.opacity(0.15),
                                       lineWidth: level >= 2 ? 2 : 1))
-        .scaleEffect(Prefs.shared.lively && level >= 1 ? 1 + 0.02 * sin(t * 6) : 1, anchor: .bottomTrailing)
-        .padding(.trailing, bubbleTail)
+        .scaleEffect(Prefs.shared.lively && level >= 1 ? 1 + 0.02 * sin(t * 6) : 1, anchor: flipped ? .bottomLeading : .bottomTrailing)
+        .padding(flipped ? .leading : .trailing, bubbleTail)
         .padding(.bottom, 4)
     }
 }
 
 struct BubbleShape: Shape {
+    var flipped = false
     func path(in r: CGRect) -> Path {
-        // Tail on the right, pointing at the pet.
+        // Tail on the pet's side, pointing at it.
         var p = Path(roundedRect: r, cornerRadius: 10)
         let y = r.maxY - 24   // level with the pet
-        p.move(to: CGPoint(x: r.maxX, y: y - 6))
-        p.addLine(to: CGPoint(x: r.maxX + bubbleTail, y: y))
-        p.addLine(to: CGPoint(x: r.maxX, y: y + 6))
+        let edge = flipped ? r.minX : r.maxX
+        p.move(to: CGPoint(x: edge, y: y - 6))
+        p.addLine(to: CGPoint(x: edge + (flipped ? -bubbleTail : bubbleTail), y: y))
+        p.addLine(to: CGPoint(x: edge, y: y + 6))
         p.closeSubpath()
         return p
     }
@@ -436,7 +445,7 @@ struct LinkHalo: View {
     }
 }
 
-/// The ✕ at a pet's top right while the pointer is on it.
+/// The ✕ at a pet's top corner, away from its bubble, while the pointer is on it.
 struct CloseButton: View {
     let action: () -> Void
     var body: some View {
@@ -455,8 +464,10 @@ struct CloseButton: View {
 
 /// Drag it to resize every pet. PetPanel does the dragging; this only shows where.
 struct ResizeHandle: View {
+    var flipped = false
     var body: some View {
         Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white)
+            .scaleEffect(x: flipped ? -1 : 1)
             .frame(width: 18, height: 18)
             .background(Circle().fill(.black.opacity(0.7)))
             .overlay(Circle().stroke(.white, lineWidth: 1.2))

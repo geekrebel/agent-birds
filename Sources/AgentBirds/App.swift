@@ -94,6 +94,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var screenId = UserDefaults.standard.string(forKey: "screen")
     var dragOrigin = NSPoint.zero
     var scaleBefore = 1.0
+    /// While resizing near the left edge: where the column's left side stays put.
+    var resizeLeft: CGFloat?
     var hidden = false
     var permitted: Bool?
     var videoTimer: Timer?
@@ -121,11 +123,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.store.hoveredId = nil
             // From where they are on screen, not from a spot the screen edge kept them out of.
-            self.dragOrigin = self.panel.frame.origin
+            self.dragOrigin = NSPoint(x: self.columnX, y: self.panel.frame.minY)
         }
         panel.onDrag = { [weak self] in self?.drag($0) }
         panel.onHandle = { [weak self] in self?.isOnHandle($0) ?? false }
-        panel.onResizeStart = { [weak self] in self?.scaleBefore = Prefs.shared.scale }
+        panel.onResizeStart = { [weak self] in self?.startResize() }
         panel.onResize = { [weak self] in self?.resize($0) }
         panel.onDragEnd = { [weak self] in self?.saveMoved() }
 
@@ -239,17 +241,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let home = home(screen)
         moved = CGSize(width: dragOrigin.x + d.width - home.x, height: dragOrigin.y + d.height - home.y)
         panel.setFrameOrigin(place(panel.frame.height, screen))
+        panel.contentView?.layoutSubtreeIfNeeded()   // changing sides: move the pets along with the window
     }
 
-    /// Where the pets stand until you drag them.
+    /// Left side of the column of pets (the window is wider: it has room for a bubble).
+    var columnX: CGFloat { store.flipped ? panel.frame.minX : panel.frame.maxX - petColumnWidth }
+
+    /// Where the pets stand until you drag them: the bottom left of their column.
     func home(_ screen: NSScreen) -> NSPoint {
-        NSPoint(x: screen.visibleFrame.maxX - panelWidth - 2, y: bottomY(screen))
+        NSPoint(x: screen.visibleFrame.maxX - petColumnWidth - 2, y: bottomY(screen))
     }
 
-    /// Where they stand now: always whole on the screen, with room for a bubble on the left.
+    /// The window's corner for where they stand now: pets always whole on the screen, with
+    /// room for a bubble on the left, or on the right when there isn't enough on the left.
     func place(_ height: CGFloat, _ screen: NSScreen) -> NSPoint {
         let vf = screen.visibleFrame, home = home(screen)
-        let x = min(max(home.x + offset.width, vf.minX), vf.maxX - panelWidth)
+        let column = max(min(home.x + offset.width, vf.maxX - petColumnWidth), vf.minX)
+        let bubbleRoom = panelWidth - petColumnWidth
+        let flipped = column - bubbleRoom < vf.minX
+        if store.flipped != flipped { store.flipped = flipped }
+        let x = flipped ? column : column - bubbleRoom
         let y = max(min(home.y + offset.height, vf.maxY - (height - bubbleOverhang) - 4), vf.minY + 4)
         // Room for the top pet's bubble; near the top of the screen its text gets shorter.
         let room = min(bubbleOverhang, vf.maxY - (y + height - bubbleOverhang))
@@ -264,20 +275,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         layout()
     }
 
-    /// The top left corner of any pet's spot.
+    /// The top corner of any pet's spot, on the side its bubble opens.
     func isOnHandle(_ p: NSPoint) -> Bool {
         let f = panel.frame, row = petRowHeight
         guard !store.tucked, f.contains(p) else { return false }
         let fromBottom = floor((p.y - f.minY) / row)
         guard Int(fromBottom) < min(store.visible.count, store.maxVisible) else { return false }
-        let left = f.maxX - petColumnWidth, top = f.minY + (fromBottom + 1) * row
+        let left = store.flipped ? f.minX + petColumnWidth - handleSize : columnX, top = f.minY + (fromBottom + 1) * row
         return p.x >= left && p.x <= left + handleSize && p.y >= top - handleSize
     }
 
-    /// Away from the corner they stand in (up and left) is bigger, toward it is smaller.
+    func startResize() {
+        scaleBefore = Prefs.shared.scale
+        resizeLeft = store.flipped ? columnX : nil
+    }
+
+    /// Up and toward the bubble's side is bigger, the other way is smaller.
     func resize(_ d: CGSize) {
-        let s = scaleBefore + Double(d.height - d.width) / 2 / 96
+        let s = scaleBefore + Double(d.height + (resizeLeft == nil ? -d.width : d.width)) / 2 / 96
         Prefs.shared.scale = min(max(s, Prefs.scales.lowerBound), Prefs.scales.upperBound)
+        if let left = resizeLeft, let screen = petScreen { moved.width = left - home(screen).x }
         layout(menu: false)
     }
 
@@ -290,7 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Hover = pointer over a pet or its label; it stays while the pointer moves
-    /// left onto that pet's bubble (so the bubble can be read and clicked).
+    /// sideways onto that pet's bubble (so the bubble can be read and clicked).
     func updateHover() {
         var id: String? = nil
         let f = panel.frame
@@ -300,7 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Rows are laid out top-down from the first pet, bottom row on the panel's bottom edge.
             let fromBottom = Int(floor((m.y - f.minY) / petRowHeight))
             let idx = shown.count - 1 - fromBottom
-            let onPet = m.x >= f.maxX - petColumnWidth
+            let onPet = m.x >= columnX && m.x <= columnX + petColumnWidth
             if idx >= 0, idx < shown.count {
                 let candidate = shown[idx].id
                 if onPet || store.hoveredId == candidate { id = candidate }
