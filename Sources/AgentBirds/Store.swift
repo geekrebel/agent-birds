@@ -21,6 +21,8 @@ final class Store: ObservableObject {
     let nagStart: Double = 600, nagEvery: Double = 180, nagStop: Double = 1800
     /// Free space above the top pet, for its bubble.
     @Published var headroom: CGFloat = bubbleOverhang
+    /// The pets stand near the left edge, so their bubbles open to the right.
+    @Published var flipped = false
     /// Swiped away to the screen edge: only a small tab shows.
     @Published var tucked = false
     /// Pet under the mouse pointer (set by the window's hover poller).
